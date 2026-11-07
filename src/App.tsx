@@ -1,0 +1,378 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+type Page = 'dashboard' | 'invoices' | 'create' | 'alerts' | 'reports' | 'settings';
+type Invoice = {
+  id: string; provider: string; received: string; due: string; amount: number;
+  owner: string; status: string; category: string;
+};
+
+type Tax = { code?: string; name: string; rate: number | null; taxableAmount?: number | null; amount: number | null };
+type Item = { lineNumber?: string; description: string; itemCode?: string; quantity: number | null; unitCode?: string; unitPrice: number | null; subtotal: number | null; taxes: Tax[] };
+type Draft = {
+  invoiceNumber: string; supplierName: string; supplierNit: string; cufe: string;
+  issueDate: string; dueDate: string; currency: string; subtotal: string; taxTotal: string;
+  total: string; description: string; owner: string; category: string; taxes: Tax[]; items: Item[];
+  fieldStates: Record<string, { status: 'extracted' | 'missing' | 'review'; source?: string | null }>;
+  sourceType: string; sourceRef: string; originalFileName: string; extractionNotes: string[];
+};
+
+const invoicesSeed: Invoice[] = [
+  { id: 'FV-2024-001', provider: 'Sistemas Tecno S.A.', received: '18 Jun 2024', due: '28 Jun 2024', amount: 4800000, owner: 'Laura Gómez', status: 'Aprobada', category: 'Tecnología' },
+  { id: 'FV-2024-002', provider: 'Office Pro Ltda.', received: '18 Jun 2024', due: '15 Jun 2024', amount: 1250000, owner: 'Carlos Ruiz', status: 'Vencida', category: 'Suministros' },
+  { id: 'FV-2024-003', provider: 'CloudServ Inc.', received: '20 Jun 2024', due: '01 Jul 2024', amount: 8900000, owner: 'Laura Gómez', status: 'En revisión', category: 'Tecnología' },
+  { id: 'FV-2024-004', provider: 'Papelería Nacional', received: '21 Jun 2024', due: '03 Jul 2024', amount: 640000, owner: 'María López', status: 'Pendiente', category: 'Suministros' },
+  { id: 'FV-2024-005', provider: 'Transportes Ágil', received: '22 Jun 2024', due: '29 Jun 2024', amount: 2100000, owner: 'Ana Herrera', status: 'Recibida', category: 'Logística' },
+  { id: 'FV-2024-006', provider: 'Suministros Tech', received: '23 Jun 2024', due: '05 Jul 2024', amount: 3450000, owner: 'Carlos Ruiz', status: 'Pendiente', category: 'Tecnología' },
+  { id: 'FV-2024-007', provider: 'Servicios Global Co.', received: '24 Jun 2024', due: '27 Jun 2024', amount: 6300000, owner: 'Laura Gómez', status: 'Pagada', category: 'Servicios' },
+  { id: 'FV-2024-008', provider: 'Logística Norte', received: '24 Jun 2024', due: '04 Jul 2024', amount: 980000, owner: 'María López', status: 'En revisión', category: 'Logística' },
+];
+
+const nav = [
+  ['dashboard', 'grid', 'Dashboard'], ['invoices', 'file', 'Facturas'], ['alerts', 'bell', 'Alertas'],
+  ['reports', 'chart', 'Reportes'], ['settings', 'gear', 'Configuración'],
+] as const;
+
+const statusClass: Record<string, string> = {
+  Recibida: 'blue', Pendiente: 'amber', 'En revisión': 'cyan',
+  Aprobada: 'green', Pagada: 'emerald', Vencida: 'red',
+};
+const money = (value: number) => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(value);
+
+function Icon({ name, size = 18 }: { name: string; size?: number }) {
+  const paths: Record<string, React.ReactNode> = {
+    grid: <><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></>,
+    file: <><path d="M6 2h8l4 4v16H6z"/><path d="M14 2v5h5M9 12h6M9 16h6"/></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></>,
+    chart: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></>,
+    gear: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a2 2 0 0 0 .4 2.2l.1.1-2.6 2.6-.1-.1a2 2 0 0 0-2.2-.4 2 2 0 0 0-1.2 1.8V22h-3.6v-.8A2 2 0 0 0 9 19.4a2 2 0 0 0-2.2.4l-.1.1-2.6-2.6.1-.1A2 2 0 0 0 4.6 15a2 2 0 0 0-1.8-1.2H2v-3.6h.8A2 2 0 0 0 4.6 9a2 2 0 0 0-.4-2.2l-.1-.1 2.6-2.6.1.1A2 2 0 0 0 9 4.6a2 2 0 0 0 1.2-1.8V2h3.6v.8A2 2 0 0 0 15 4.6a2 2 0 0 0 2.2-.4l.1-.1 2.6 2.6-.1.1a2 2 0 0 0-.4 2.2 2 2 0 0 0 1.8 1.2h.8v3.6h-.8A2 2 0 0 0 19.4 15z"/></>,
+    search: <><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></>,
+    plus: <path d="M12 5v14M5 12h14"/>,
+    menu: <path d="M4 7h16M4 12h16M4 17h16"/>,
+    close: <path d="m6 6 12 12M18 6 6 18"/>,
+    arrow: <path d="m9 18 6-6-6-6"/>,
+    upload: <><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 15v5h16v-5"/></>,
+    check: <path d="m5 12 4 4L19 6"/>,
+    download: <><path d="M12 3v12m0 0 5-5m-5 5-5-5"/><path d="M4 19h16"/></>,
+    dots: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
+  };
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+}
+
+function Status({ value }: { value: string }) {
+  return <span className={`status ${statusClass[value] || 'blue'}`}><i />{value}</span>;
+}
+
+function Sidebar({ page, setPage, open, close }: { page: Page; setPage: (p: Page) => void; open: boolean; close: () => void }) {
+  return <>
+    {open && <button className="scrim" onClick={close} aria-label="Cerrar menú" />}
+    <aside className={open ? 'sidebar open' : 'sidebar'}>
+      <div className="brand"><span className="brand-mark"><Icon name="file" size={19}/></span><strong>TraceBill</strong></div>
+      <nav>
+        {nav.map(([id, icon, label]) => <button key={id} className={page === id || (page === 'create' && id === 'invoices') ? 'active' : ''} onClick={() => { setPage(id); close(); }}>
+          <Icon name={icon}/><span>{label}</span>{id === 'alerts' && <b className="badge">3</b>}
+        </button>)}
+      </nav>
+      <div className="sidebar-user"><span className="avatar">LG</span><div><strong>Laura Gómez</strong><small>Administradora</small></div><Icon name="dots"/></div>
+    </aside>
+  </>;
+}
+
+function Header({ title, subtitle, onMenu, onNotices }: { title: string; subtitle: string; onMenu: () => void; onNotices: () => void }) {
+  return <header className="topbar">
+    <button className="mobile-menu icon-btn" onClick={onMenu}><Icon name="menu"/></button>
+    <div className="page-title"><h1>{title}</h1><p>{subtitle}</p></div>
+    <div className="top-actions">
+      <button className="notice-btn" onClick={onNotices}><Icon name="bell"/><i /></button>
+      <div className="user-label"><div><strong>Laura Gómez</strong><small>Tecno Construcciones S.A.</small></div><span className="avatar">LG</span></div>
+    </div>
+  </header>;
+}
+
+function Stats({ invoices, onPick }: { invoices: Invoice[]; onPick?: (status: string) => void }) {
+  const items = [['Recibida','Recibidas'],['Pendiente','Pendientes'],['En revisión','En revisión'],['Aprobada','Aprobadas'],['Pagada','Pagadas'],['Vencida','Vencidas']];
+  return <div className="stats">{items.map(([key, label]) => {
+    const count = invoices.filter(i => i.status === key).length;
+    return <button className="stat-card" key={key} onClick={() => onPick?.(key)}>
+      <span className={`stat-icon ${statusClass[key]}`}><Icon name={key === 'Vencida' ? 'bell' : key === 'Pagada' || key === 'Aprobada' ? 'check' : 'file'} size={17}/></span>
+      <strong>{count}</strong><span>{label}</span><small>{key === 'Aprobada' ? '+12% este mes' : 'Ver facturas'}</small>
+    </button>;
+  })}</div>;
+}
+
+function Dashboard({ invoices, goInvoices, openInvoice }: { invoices: Invoice[]; goInvoices: (status?: string) => void; openInvoice: (i: Invoice) => void }) {
+  const chart = [
+    ['Recibidas', 54, 'blue'], ['Pendientes', 40, 'amber'], ['En revisión', 31, 'cyan'],
+    ['Aprobadas', 68, 'green'], ['Pagadas', 92, 'emerald'], ['Vencidas', 18, 'red'],
+  ];
+  return <>
+    <Stats invoices={invoices} onPick={goInvoices}/>
+    <div className="dashboard-grid">
+      <section className="card chart-card"><div className="section-head"><div><h2>Distribución por estado</h2><p>Estado actual de tus facturas</p></div><button className="ghost">Últimos 30 días</button></div>
+        <div className="bars">{chart.map(([name, h, color]) => <div className="bar-item" key={name}><b style={{height: `${h}%`}} className={String(color)} /><span>{name}</span></div>)}</div>
+      </section>
+      <section className="card due-card"><div className="section-head"><div><h2>Próximas a vencer</h2><p>Requieren tu atención</p></div><button className="link" onClick={() => goInvoices('Pendiente')}>Ver todas</button></div>
+        {invoices.filter(i => i.status === 'Pendiente' || i.status === 'En revisión').slice(0,3).map((i, idx) =>
+          <button className="due-row" key={i.id} onClick={() => openInvoice(i)}><span className={`date-box ${idx === 0 ? 'urgent' : ''}`}><b>{i.due.split(' ')[0]}</b><small>{i.due.split(' ')[1]}</small></span><span><strong>{i.provider}</strong><small>{i.due}</small></span><span><b>{money(i.amount)}</b><Status value={i.status}/></span></button>
+        )}
+        <div className="callout"><Icon name="bell" size={15}/> 2 facturas vencen en los próximos 7 días</div>
+      </section>
+    </div>
+    <section className="card recent"><div className="section-head"><div><h2>Facturas recientes</h2><p>Últimos movimientos registrados</p></div><button className="link" onClick={() => goInvoices()}>Ver todas <Icon name="arrow" size={14}/></button></div>
+      <InvoiceTable invoices={invoices.slice(0,5)} openInvoice={openInvoice}/>
+    </section>
+  </>;
+}
+
+function InvoiceTable({ invoices, openInvoice }: { invoices: Invoice[]; openInvoice: (i: Invoice) => void }) {
+  return <div className="table-wrap"><table><thead><tr><th>N° factura</th><th>Proveedor</th><th>Recepción</th><th>Vencimiento</th><th>Valor</th><th>Responsable</th><th>Estado</th><th /></tr></thead>
+    <tbody>{invoices.map(i => <tr key={i.id} onClick={() => openInvoice(i)}><td><button className="invoice-id">{i.id}</button></td><td><strong>{i.provider}</strong><small>{i.category}</small></td><td>{i.received}</td><td>{i.due}</td><td><strong>{money(i.amount)}</strong></td><td>{i.owner}</td><td><Status value={i.status}/></td><td><button className="row-arrow" aria-label="Ver detalle"><Icon name="arrow" size={16}/></button></td></tr>)}</tbody>
+  </table>{invoices.length === 0 && <div className="empty"><Icon name="search" size={28}/><strong>No encontramos facturas</strong><span>Prueba ajustando los filtros.</span></div>}</div>;
+}
+
+function Invoices({ invoices, initialStatus, create, openInvoice }: { invoices: Invoice[]; initialStatus: string; create: () => void; openInvoice: (i: Invoice) => void }) {
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState(initialStatus);
+  const [provider, setProvider] = useState('');
+  const shown = useMemo(() => invoices.filter(i =>
+    (!search || `${i.id} ${i.provider}`.toLowerCase().includes(search.toLowerCase())) &&
+    (!status || i.status === status) && (!provider || i.provider === provider)
+  ), [invoices, search, status, provider]);
+  return <>
+    <div className="toolbar">
+      <label className="search"><Icon name="search"/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar factura o proveedor..." /></label>
+      <select value={status} onChange={e => setStatus(e.target.value)}><option value="">Todos los estados</option>{Object.keys(statusClass).map(s => <option key={s}>{s}</option>)}</select>
+      <select value={provider} onChange={e => setProvider(e.target.value)}><option value="">Todos los proveedores</option>{[...new Set(invoices.map(i => i.provider))].map(p => <option key={p}>{p}</option>)}</select>
+      <button className="primary" onClick={create}><Icon name="plus"/> Registrar factura</button>
+    </div>
+    <div className="filter-chips">{Object.keys(statusClass).map(s => <button className={status === s ? 'selected' : ''} onClick={() => setStatus(status === s ? '' : s)} key={s}><i className={statusClass[s]}/>{s} <b>{invoices.filter(i => i.status === s).length}</b></button>)}</div>
+    <section className="card invoice-list"><div className="list-title"><div><h2>Listado de facturas</h2><p>{shown.length} resultados</p></div><button className="secondary" onClick={() => { setSearch(''); setStatus(''); setProvider(''); }}>Limpiar filtros</button></div><InvoiceTable invoices={shown} openInvoice={openInvoice}/></section>
+  </>;
+}
+
+function dateLabel(value: string) {
+  if (!value) return '—';
+  const date = new Date(`${value.slice(0, 10)}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
+}
+
+function statusLabel(status?: string) {
+  if (status === 'extracted') return 'Extraído';
+  if (status === 'missing') return 'Falta';
+  if (status === 'review') return 'Revisar';
+  return undefined;
+}
+
+function invoiceFromApi(invoice: any): Invoice {
+  return {
+    id: invoice.invoiceNumber,
+    provider: invoice.supplierName,
+    received: dateLabel(invoice.issueDate),
+    due: dateLabel(invoice.dueDate),
+    amount: Number(invoice.total || 0),
+    owner: invoice.owner || 'Laura Gómez',
+    status: invoice.status || 'Pendiente',
+    category: invoice.category || 'Servicios',
+  };
+}
+
+const emptyDraft = (): Draft => ({
+  invoiceNumber: '', supplierName: '', supplierNit: '', cufe: '', issueDate: '', dueDate: '',
+  currency: 'COP', subtotal: '', taxTotal: '', total: '', description: '', owner: 'Laura Gómez',
+  category: 'Servicios', taxes: [], items: [], fieldStates: {}, sourceType: '', sourceRef: '',
+  originalFileName: '', extractionNotes: [],
+});
+
+function CreateInvoice({ save, cancel }: { save: (i: Invoice) => void; cancel: () => void }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [form, setForm] = useState<Draft>(emptyDraft);
+  const [processing, setProcessing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const update = (key: keyof Draft, value: any) => setForm(current => ({
+    ...current, [key]: value,
+    ...((key === 'taxes' || key === 'items') && current.fieldStates[key] ? { fieldStates: { ...current.fieldStates, [key]: { ...current.fieldStates[key], status: 'review' } } } : {}),
+  }));
+  const updateValue = (key: keyof Draft, value: any, fieldName?: string) => setForm(current => ({
+    ...current, [key]: value,
+    ...(fieldName && current.fieldStates[fieldName] ? { fieldStates: { ...current.fieldStates, [fieldName]: { ...current.fieldStates[fieldName], status: 'review' } } } : {}),
+  }));
+  const upload = async (file?: File) => {
+    if (!file) return;
+    setError(''); setProcessing(true);
+    try {
+      const body = new FormData(); body.append('file', file);
+      const response = await fetch('/api/invoices/extract', { method: 'POST', body });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo leer la factura.');
+      setForm({
+        ...emptyDraft(), invoiceNumber: result.invoiceNumber || '', supplierName: result.supplierName || '',
+        supplierNit: result.supplierNit || '', cufe: result.cufe || '', issueDate: result.issueDate || '',
+        dueDate: result.dueDate || '', currency: result.currency || 'COP',
+        subtotal: result.subtotal == null ? '' : String(result.subtotal),
+        taxTotal: result.taxTotal == null ? '' : String(result.taxTotal),
+        total: result.total == null ? '' : String(result.total), description: result.description || '',
+        taxes: result.taxes || [], items: result.items || [], fieldStates: result.fieldStates || {},
+        sourceType: result.sourceType || 'xml', sourceRef: result.sourceRef, originalFileName: result.originalFileName || file.name,
+        extractionNotes: result.extractionNotes || [],
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo procesar el archivo.');
+    } finally {
+      setProcessing(false);
+      if (inputRef.current) inputRef.current.value = '';
+    }
+  };
+  const submit = async () => {
+    setError(''); setSaving(true);
+    try {
+      const response = await fetch('/api/invoices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        ...form, total: Number(form.total), subtotal: form.subtotal === '' ? null : Number(form.subtotal),
+        taxTotal: form.taxTotal === '' ? null : Number(form.taxTotal), status: 'Pendiente',
+      }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo guardar la factura.');
+      save(invoiceFromApi(result));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo guardar la factura.');
+    } finally { setSaving(false); }
+  };
+  const fieldStatus = (key: string) => statusLabel(form.fieldStates[key]?.status);
+  const updateTax = (index: number, key: keyof Tax, value: any) => update('taxes', form.taxes.map((tax, i) => i === index ? { ...tax, [key]: value } : tax));
+  const updateItem = (index: number, key: keyof Item, value: any) => update('items', form.items.map((item, i) => i === index ? { ...item, [key]: value } : item));
+  return <>
+    <div className="ai-banner"><span><Icon name={form.sourceType ? 'check' : 'upload'}/><span><strong>{form.sourceType ? 'Extracción de factura lista para revisar' : 'Carga y extracción de factura'}</strong><small>{form.sourceType ? 'Confirma los datos, impuestos y productos antes de registrar.' : 'Sube un XML DIAN o PDF. El PDF se lee con texto local u OCR en español.'}</small></span></span><b>{form.sourceType === 'xml' ? 'XML DIAN' : form.sourceType === 'pdf_ocr' ? 'PDF · OCR' : form.sourceType === 'pdf_text' ? 'PDF · texto' : 'Local'}</b></div>
+    <div className="create-grid">
+      <div>
+        <section className="card upload-card"><div className="section-head"><div><h2>Documento de factura</h2><p>{form.originalFileName || 'XML DIAN o PDF · Máximo 10 MB'}</p></div>{form.sourceType && <span className="processed"><Icon name="check" size={14}/> Procesado</span>}</div>
+          <input ref={inputRef} type="file" accept=".xml,.pdf,application/xml,text/xml,application/pdf" hidden onChange={e => upload(e.target.files?.[0])}/>
+          <button className="document-preview" onClick={() => inputRef.current?.click()} disabled={processing}>
+            <span className="pdf">{form.originalFileName.toLowerCase().endsWith('.xml') ? 'XML' : 'PDF'}</span><span><strong>{processing ? 'Extrayendo datos…' : form.originalFileName || 'Selecciona un documento'}</strong><small>{processing ? 'El procesamiento se realiza en este equipo' : form.sourceType ? 'Archivo procesado y listo para revisar' : 'XML o PDF · Extracción local · Máx. 10 MB'}</small></span><span className="secondary"><Icon name="upload" size={15}/>{form.originalFileName ? 'Cambiar archivo' : 'Subir archivo'}</span>
+          </button>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          {form.extractionNotes.map(note => <p className="review-note" key={note}>{note}</p>)}
+        </section>
+        <section className="card form-card"><div className="section-head"><div><h2>Datos de la factura {form.sourceType && <span className="ai-tag">{form.sourceType === 'xml' ? 'XML DIAN' : 'Extraído'}</span>}</h2><p>Los campos se pueden corregir antes de guardar</p></div></div>
+          <div className="form-grid">
+            <Field label="N° de factura" status={fieldStatus('invoiceNumber')}><input value={form.invoiceNumber} onChange={e => updateValue('invoiceNumber', e.target.value, 'invoiceNumber')}/></Field>
+            <Field label="Proveedor" status={fieldStatus('supplierName')}><input value={form.supplierName} onChange={e => updateValue('supplierName', e.target.value, 'supplierName')}/></Field>
+            <Field label="NIT / RUT del proveedor" status={fieldStatus('supplierNit')}><input value={form.supplierNit} onChange={e => updateValue('supplierNit', e.target.value, 'supplierNit')}/></Field>
+            <Field label="CUFE" status={fieldStatus('cufe')}><input value={form.cufe} onChange={e => updateValue('cufe', e.target.value, 'cufe')}/></Field>
+            <Field label="Fecha de emisión" status={fieldStatus('issueDate')}><input type="date" value={form.issueDate} onChange={e => updateValue('issueDate', e.target.value, 'issueDate')}/></Field>
+            <Field label="Fecha de vencimiento" status={fieldStatus('dueDate')}><input type="date" value={form.dueDate} onChange={e => updateValue('dueDate', e.target.value, 'dueDate')}/></Field>
+            <Field label="Subtotal" status={fieldStatus('subtotal')}><input type="number" value={form.subtotal} onChange={e => updateValue('subtotal', e.target.value, 'subtotal')}/></Field>
+            <Field label="Impuestos" status={fieldStatus('taxTotal')}><input type="number" value={form.taxTotal} onChange={e => updateValue('taxTotal', e.target.value, 'taxTotal')}/></Field>
+            <Field label="Valor total" status={fieldStatus('total')}><input type="number" value={form.total} onChange={e => updateValue('total', e.target.value, 'total')}/></Field>
+            <Field label="Moneda" status={fieldStatus('currency')}><select value={form.currency} onChange={e => updateValue('currency', e.target.value, 'currency')}><option>COP</option><option>USD</option><option>EUR</option></select></Field>
+            <Field label="Categoría"><select value={form.category} onChange={e => update('category', e.target.value)}><option>Tecnología</option><option>Servicios</option><option>Suministros</option><option>Logística</option><option>Administración</option></select></Field>
+            <Field label="Concepto / Descripción" wide><textarea value={form.description} onChange={e => update('description', e.target.value)}/></Field>
+            <div className="invoice-detail-editor field wide"><div className="editor-head"><strong>Impuestos extraídos {fieldStatus('taxes') && <small className={`field-status ${fieldStatus('taxes') === 'Extraído' ? 'extracted' : fieldStatus('taxes') === 'Falta' ? 'missing' : 'review'}`}>{fieldStatus('taxes')}</small>}</strong><button className="link" type="button" onClick={() => update('taxes', [...form.taxes, { name: 'Impuesto', rate: null, amount: null }])}>+ Agregar impuesto</button></div>
+              {form.taxes.length ? form.taxes.map((tax, index) => <div className="editable-row tax-row" key={`tax-${index}`}><input aria-label="Nombre del impuesto" value={tax.name} onChange={e => updateTax(index, 'name', e.target.value)}/><input aria-label="Tarifa porcentual" type="number" placeholder="%" value={tax.rate ?? ''} onChange={e => updateTax(index, 'rate', e.target.value === '' ? null : Number(e.target.value))}/><input aria-label="Valor del impuesto" type="number" placeholder="Valor" value={tax.amount ?? ''} onChange={e => updateTax(index, 'amount', e.target.value === '' ? null : Number(e.target.value))}/><button className="remove-row" type="button" onClick={() => update('taxes', form.taxes.filter((_, i) => i !== index))}>Quitar</button></div>) : <small className="muted-note">No se encontraron impuestos en el archivo.</small>}
+            </div>
+            <div className="invoice-detail-editor field wide"><div className="editor-head"><strong>Productos o servicios {fieldStatus('items') && <small className={`field-status ${fieldStatus('items') === 'Extraído' ? 'extracted' : fieldStatus('items') === 'Falta' ? 'missing' : 'review'}`}>{fieldStatus('items')}</small>}</strong><button className="link" type="button" onClick={() => update('items', [...form.items, { description: '', quantity: 1, unitPrice: null, subtotal: null, taxes: [] }])}>+ Agregar producto</button></div>
+              {form.items.length ? form.items.map((item, index) => <div className="editable-row item-row" key={`item-${index}`}><input aria-label="Descripción de producto" placeholder="Producto o servicio" value={item.description} onChange={e => updateItem(index, 'description', e.target.value)}/><input aria-label="Cantidad" type="number" placeholder="Cantidad" value={item.quantity ?? ''} onChange={e => updateItem(index, 'quantity', e.target.value === '' ? null : Number(e.target.value))}/><input aria-label="Precio unitario" type="number" placeholder="Precio unitario" value={item.unitPrice ?? ''} onChange={e => updateItem(index, 'unitPrice', e.target.value === '' ? null : Number(e.target.value))}/><input aria-label="Subtotal de producto" type="number" placeholder="Subtotal" value={item.subtotal ?? ''} onChange={e => updateItem(index, 'subtotal', e.target.value === '' ? null : Number(e.target.value))}/><input aria-label="Impuesto de producto" type="number" placeholder="Impuesto" value={item.taxes[0]?.amount ?? ''} onChange={e => updateItem(index, 'taxes', [{ ...(item.taxes[0] || { name: 'IVA', code: '01' }), amount: e.target.value === '' ? null : Number(e.target.value) }, ...item.taxes.slice(1)])}/><button className="remove-row" type="button" onClick={() => update('items', form.items.filter((_, i) => i !== index))}>Quitar</button></div>) : <small className="muted-note">No se encontraron productos en el archivo.</small>}
+            </div>
+          </div>
+        </section>
+      </div>
+      <aside className="create-aside">
+        <section className="card summary"><div className="section-head"><h2>Resumen de revisión</h2><b>{form.sourceType ? `${Object.values(form.fieldStates).filter(x => x.status !== 'missing').length} campos leídos` : 'Sin procesar'}</b></div><dl><dt>N° Factura</dt><dd>{form.invoiceNumber || '—'}</dd><dt>Proveedor</dt><dd>{form.supplierName || '—'}</dd><dt>Vencimiento</dt><dd>{dateLabel(form.dueDate)}</dd><dt>Valor total</dt><dd className="accent">{form.total ? money(Number(form.total)) : '—'}</dd><dt>Estado inicial</dt><dd><Status value="Pendiente"/></dd></dl></section>
+        <section className="card assignment"><h2>Asignación y seguimiento</h2><Field label="Responsable"><select value={form.owner} onChange={e => update('owner', e.target.value)}><option>Laura Gómez</option><option>Carlos Ruiz</option><option>María López</option></select></Field><Field label="Centro de costo"><select><option>Tecnología</option><option>Administración</option></select></Field>
+          <h3>Requisitos de registro</h3>{[[!!form.sourceRef, 'Archivo adjunto'],[!!form.invoiceNumber, 'N° de factura completado'],[!!form.supplierName, 'Proveedor seleccionado'],[!!form.issueDate && !!form.total, 'Fechas y valor ingresados']].map(([ok, label]) => <p className={ok ? 'check-line' : 'check-line incomplete'} key={String(label)}><Icon name={ok ? 'check' : 'close'} size={13}/>{label}</p>)}
+        </section>
+      </aside>
+    </div>
+    <div className="action-bar"><div><button className="ghost" onClick={cancel}>Cancelar</button></div><button className="primary" onClick={submit} disabled={saving || processing}><Icon name="plus"/>{saving ? 'Guardando…' : 'Registrar factura'}</button></div>
+  </>;
+}
+
+function Field({ label, wide, status, children }: { label: string; wide?: boolean; status?: string; children: React.ReactNode }) {
+  const tone = status === 'Extraído' ? 'extracted' : status === 'Falta' ? 'missing' : 'review';
+  return <label className={wide ? 'field wide' : 'field'}><span className="field-label">{label}{status && <small className={`field-status ${tone}`}>{status}</small>}</span>{children}</label>;
+}
+
+function Alerts({ invoices, openInvoice }: { invoices: Invoice[]; openInvoice: (i: Invoice) => void }) {
+  const items = [
+    { title: 'Factura vencida', text: 'Office Pro Ltda. superó su fecha límite de pago.', tone: 'red', invoice: invoices[1], time: 'Hace 2 horas' },
+    { title: 'Vence en 3 días', text: 'Papelería Nacional requiere programación de pago.', tone: 'amber', invoice: invoices[3], time: 'Hace 5 horas' },
+    { title: 'Factura aprobada', text: 'La factura de Sistemas Tecno fue aprobada.', tone: 'green', invoice: invoices[0], time: 'Ayer' },
+  ];
+  const [read, setRead] = useState<string[]>([]);
+  return <div className="two-col"><section className="card alert-list"><div className="section-head"><div><h2>Centro de alertas</h2><p>Eventos que requieren seguimiento</p></div><button className="secondary" onClick={() => setRead(items.map(x => x.title))}>Marcar todas como leídas</button></div>
+    {items.map(x => <button className={`alert-item ${read.includes(x.title) ? 'is-read' : ''}`} key={x.title} onClick={() => { setRead([...read, x.title]); openInvoice(x.invoice); }}><span className={`alert-icon ${x.tone}`}><Icon name={x.tone === 'green' ? 'check' : 'bell'}/></span><span><strong>{x.title}</strong><p>{x.text}</p><small>{x.invoice.id} · {x.time}</small></span><Icon name="arrow"/></button>)}
+  </section><section className="card preferences"><h2>Preferencias rápidas</h2><p>Elige qué notificaciones quieres recibir.</p>{['Facturas vencidas', 'Próximas a vencer', 'Cambios de estado', 'Resumen semanal'].map((x, i) => <label className="toggle-row" key={x}><span>{x}<small>{i < 2 ? 'Aviso inmediato' : 'Notificación en la plataforma'}</small></span><input type="checkbox" defaultChecked={i !== 3}/><i /></label>)}</section></div>;
+}
+
+function Reports({ invoices }: { invoices: Invoice[] }) {
+  const total = invoices.reduce((a, b) => a + b.amount, 0);
+  return <><div className="report-hero"><div><span className="eyebrow">RESUMEN FINANCIERO</span><h2>{money(total)}</h2><p>Valor total gestionado · 8 facturas</p></div><button className="secondary" onClick={() => alert('Reporte exportado correctamente')}><Icon name="download"/> Exportar reporte</button></div>
+    <div className="report-grid"><section className="card trend"><div className="section-head"><div><h2>Facturación mensual</h2><p>Valor procesado en los últimos 6 meses</p></div><select><option>2024</option><option>2023</option></select></div><div className="line-chart"><div className="chart-lines"/><svg viewBox="0 0 600 180" preserveAspectRatio="none"><defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2563eb" stopOpacity=".24"/><stop offset="1" stopColor="#2563eb" stopOpacity="0"/></linearGradient></defs><path d="M0 145 C75 120 110 135 170 90 S270 125 335 70 S430 95 490 45 S560 50 600 22 V180H0Z" fill="url(#area)"/><path d="M0 145 C75 120 110 135 170 90 S270 125 335 70 S430 95 490 45 S560 50 600 22" fill="none" stroke="#2563eb" strokeWidth="4"/></svg><div className="months"><span>Ene</span><span>Feb</span><span>Mar</span><span>Abr</span><span>May</span><span>Jun</span></div></div></section>
+    <section className="card categories"><h2>Gasto por categoría</h2><p>Distribución del valor total</p>{[['Tecnología',55],['Servicios',24],['Logística',13],['Suministros',8]].map(([x,n]) => <div className="progress" key={x}><span><b>{x}</b><strong>{n}%</strong></span><i><b style={{width:`${n}%`}}/></i></div>)}</section></div>
+  </>;
+}
+
+function Settings() {
+  const [tab, setTab] = useState('Perfil');
+  const [saved, setSaved] = useState(false);
+  return <section className="card settings-card"><div className="settings-tabs">{['Perfil','Empresa','Notificaciones','Integraciones'].map(x => <button className={tab === x ? 'active' : ''} onClick={() => {setTab(x);setSaved(false)}} key={x}>{x}</button>)}</div>
+    <div className="settings-content"><div className="settings-heading"><span className="large-avatar">{tab.slice(0,2).toUpperCase()}</span><div><h2>{tab}</h2><p>Administra la información y preferencias de {tab.toLowerCase()}.</p></div></div>
+      <div className="form-grid">{tab === 'Perfil' ? <><Field label="Nombre completo"><input defaultValue="Laura Gómez"/></Field><Field label="Correo electrónico"><input defaultValue="laura.gomez@tecno.com"/></Field><Field label="Cargo"><input defaultValue="Administradora financiera"/></Field><Field label="Teléfono"><input defaultValue="+57 300 555 0182"/></Field></> : tab === 'Empresa' ? <><Field label="Razón social"><input defaultValue="Tecno Construcciones S.A.S."/></Field><Field label="NIT"><input defaultValue="901.456.789-2"/></Field><Field label="Ciudad"><input defaultValue="Bogotá, Colombia"/></Field><Field label="Moneda principal"><select><option>COP — Peso colombiano</option></select></Field></> : <><Field label="Canal principal"><select><option>Correo y plataforma</option><option>Solo plataforma</option></select></Field><Field label="Frecuencia"><select><option>Inmediata</option><option>Resumen diario</option></select></Field></>}</div>
+      <button className="primary settings-save" onClick={() => setSaved(true)}><Icon name="check"/>{saved ? 'Cambios guardados' : 'Guardar cambios'}</button>
+    </div>
+  </section>;
+}
+
+function Drawer({ invoice, close, update }: { invoice: Invoice | null; close: () => void; update: (status: string) => void }) {
+  if (!invoice) return null;
+  return <><button className="drawer-scrim" onClick={close}/><aside className="drawer"><div className="drawer-head"><div><span className="eyebrow">DETALLE DE FACTURA</span><h2>{invoice.id}</h2></div><button className="icon-btn" onClick={close}><Icon name="close"/></button></div>
+    <div className="provider-block"><span className="company-mark">{invoice.provider.slice(0,2).toUpperCase()}</span><div><strong>{invoice.provider}</strong><span>{invoice.category}</span></div><Status value={invoice.status}/></div>
+    <dl className="detail-list"><dt>Valor total</dt><dd className="big">{money(invoice.amount)}</dd><dt>Fecha de recepción</dt><dd>{invoice.received}</dd><dt>Fecha de vencimiento</dt><dd>{invoice.due}</dd><dt>Responsable</dt><dd>{invoice.owner}</dd></dl>
+    <div className="timeline"><h3>Trazabilidad</h3>{['Factura recibida','Datos validados',invoice.status].map((x,i) => <div className="timeline-row" key={x}><i className={i < 2 ? 'done' : ''}><Icon name="check" size={12}/></i><span><strong>{x}</strong><small>{i === 0 ? invoice.received : i === 1 ? 'Validación automática completada' : 'Estado actual'}</small></span></div>)}</div>
+    <div className="drawer-actions"><select value={invoice.status} onChange={e => update(e.target.value)}>{Object.keys(statusClass).map(s => <option key={s}>{s}</option>)}</select><button className="primary" onClick={() => update('Aprobada')}><Icon name="check"/> Aprobar factura</button></div>
+  </aside></>;
+}
+
+export default function App() {
+  const [page, setPage] = useState<Page>('dashboard');
+  const [invoices, setInvoices] = useState(invoicesSeed);
+  const [menu, setMenu] = useState(false);
+  const [notices, setNotices] = useState(false);
+  const [selected, setSelected] = useState<Invoice | null>(null);
+  const [initialStatus, setInitialStatus] = useState('');
+  useEffect(() => {
+    fetch('/api/invoices').then(response => response.ok ? response.json() : []).then((records: any[]) => {
+      const persisted = records.map(invoiceFromApi);
+      const persistedIds = new Set(persisted.map(invoice => invoice.id));
+      setInvoices([...persisted, ...invoicesSeed.filter(invoice => !persistedIds.has(invoice.id))]);
+    }).catch(() => { /* La pantalla puede abrirse aun si el backend local no está activo. */ });
+  }, []);
+  const meta: Record<Page, [string,string]> = {
+    dashboard: ['Dashboard','Panorama general y trazabilidad de tus facturas'],
+    invoices: ['Facturas','Gestiona todas las facturas recibidas de tus proveedores'],
+    create: ['Registrar factura','Carga y registra una nueva factura en el sistema'],
+    alerts: ['Alertas','Mantente al día con vencimientos y cambios importantes'],
+    reports: ['Reportes','Analiza el comportamiento financiero de tus facturas'],
+    settings: ['Configuración','Personaliza tu cuenta y las preferencias de TraceBill'],
+  };
+  const goInvoices = (status = '') => { setInitialStatus(status); setPage('invoices'); };
+  const save = (invoice: Invoice) => { setInvoices(current => [invoice, ...current.filter(item => item.id !== invoice.id)]); setPage('invoices'); setInitialStatus(''); setSelected(invoice); };
+  const updateStatus = (status: string) => {
+    if (!selected) return;
+    const next = {...selected, status};
+    setInvoices(invoices.map(i => i.id === selected.id ? next : i)); setSelected(next);
+  };
+  return <div className="app-shell">
+    <Sidebar page={page} setPage={setPage} open={menu} close={() => setMenu(false)}/>
+    <main><Header title={meta[page][0]} subtitle={meta[page][1]} onMenu={() => setMenu(true)} onNotices={() => setNotices(!notices)}/>
+      {notices && <div className="notices-pop"><div className="section-head"><h2>Notificaciones</h2><button onClick={() => setNotices(false)}><Icon name="close"/></button></div><button onClick={() => {setNotices(false);setPage('alerts')}}><span className="alert-icon red"><Icon name="bell"/></span><span><strong>1 factura vencida</strong><small>Requiere atención inmediata</small></span></button><button onClick={() => {setNotices(false);setPage('alerts')}}><span className="alert-icon green"><Icon name="check"/></span><span><strong>Factura aprobada</strong><small>Sistemas Tecno S.A.</small></span></button></div>}
+      <div className="content">
+        {page === 'dashboard' && <Dashboard invoices={invoices} goInvoices={goInvoices} openInvoice={setSelected}/>}
+        {page === 'invoices' && <Invoices key={initialStatus} invoices={invoices} initialStatus={initialStatus} create={() => setPage('create')} openInvoice={setSelected}/>}
+        {page === 'create' && <CreateInvoice save={save} cancel={() => setPage('invoices')}/>}
+        {page === 'alerts' && <Alerts invoices={invoices} openInvoice={setSelected}/>}
+        {page === 'reports' && <Reports invoices={invoices}/>}
+        {page === 'settings' && <Settings/>}
+      </div>
+    </main>
+    <Drawer invoice={selected} close={() => setSelected(null)} update={updateStatus}/>
+  </div>;
+}
