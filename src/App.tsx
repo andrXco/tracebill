@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { InvoiceWorkbook, type WorkbookInvoice } from './InvoiceWorkbook';
 
-type Page = 'dashboard' | 'invoices' | 'create' | 'alerts' | 'reports' | 'settings';
-type Invoice = {
-  id: string; provider: string; received: string; due: string; amount: number;
-  owner: string; status: string; category: string;
-};
+type Page = 'dashboard' | 'invoices' | 'create' | 'alerts' | 'reports' | 'settings' | 'workbook';
+type Invoice = WorkbookInvoice;
 
 type Tax = { code?: string; name: string; rate: number | null; taxableAmount?: number | null; amount: number | null };
 type Item = { lineNumber?: string; description: string; itemCode?: string; quantity: number | null; unitCode?: string; unitPrice: number | null; subtotal: number | null; taxes: Tax[] };
@@ -68,7 +66,7 @@ function Sidebar({ page, setPage, open, close }: { page: Page; setPage: (p: Page
     <aside className={open ? 'sidebar open' : 'sidebar'}>
       <div className="brand"><span className="brand-mark"><Icon name="file" size={19}/></span><strong>TraceBill</strong></div>
       <nav>
-        {nav.map(([id, icon, label]) => <button key={id} className={page === id || (page === 'create' && id === 'invoices') ? 'active' : ''} onClick={() => { setPage(id); close(); }}>
+        {nav.map(([id, icon, label]) => <button key={id} className={page === id || (page === 'create' && id === 'invoices') || (page === 'workbook' && id === 'invoices') ? 'active' : ''} onClick={() => { setPage(id); close(); }}>
           <Icon name={icon}/><span>{label}</span>{id === 'alerts' && <b className="badge">3</b>}
         </button>)}
       </nav>
@@ -129,7 +127,7 @@ function InvoiceTable({ invoices, openInvoice }: { invoices: Invoice[]; openInvo
   </table>{invoices.length === 0 && <div className="empty"><Icon name="search" size={28}/><strong>No encontramos facturas</strong><span>Prueba ajustando los filtros.</span></div>}</div>;
 }
 
-function Invoices({ invoices, initialStatus, create, openInvoice }: { invoices: Invoice[]; initialStatus: string; create: () => void; openInvoice: (i: Invoice) => void }) {
+function Invoices({ invoices, initialStatus, create, openInvoice, openWorkbook }: { invoices: Invoice[]; initialStatus: string; create: () => void; openInvoice: (i: Invoice) => void; openWorkbook: () => void }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState(initialStatus);
   const [provider, setProvider] = useState('');
@@ -142,6 +140,7 @@ function Invoices({ invoices, initialStatus, create, openInvoice }: { invoices: 
       <label className="search"><Icon name="search"/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar factura o proveedor..." /></label>
       <select value={status} onChange={e => setStatus(e.target.value)}><option value="">Todos los estados</option>{Object.keys(statusClass).map(s => <option key={s}>{s}</option>)}</select>
       <select value={provider} onChange={e => setProvider(e.target.value)}><option value="">Todos los proveedores</option>{[...new Set(invoices.map(i => i.provider))].map(p => <option key={p}>{p}</option>)}</select>
+      <button className="secondary workbook-open-button" onClick={openWorkbook}><Icon name="file"/> Ver Excel</button>
       <button className="primary" onClick={create}><Icon name="plus"/> Registrar factura</button>
     </div>
     <div className="filter-chips">{Object.keys(statusClass).map(s => <button className={status === s ? 'selected' : ''} onClick={() => setStatus(status === s ? '' : s)} key={s}><i className={statusClass[s]}/>{s} <b>{invoices.filter(i => i.status === s).length}</b></button>)}</div>
@@ -169,6 +168,20 @@ function invoiceFromApi(invoice: any): Invoice {
     received: dateLabel(invoice.issueDate),
     due: dateLabel(invoice.dueDate),
     amount: Number(invoice.total || 0),
+    invoiceNumber: invoice.invoiceNumber,
+    supplierNit: invoice.supplierNit || null,
+    cufe: invoice.cufe || null,
+    issueDate: invoice.issueDate || null,
+    dueDate: invoice.dueDate || null,
+    currency: invoice.currency || 'COP',
+    subtotal: invoice.subtotal ?? null,
+    taxTotal: invoice.taxTotal ?? null,
+    description: invoice.description || null,
+    sourceType: invoice.sourceType || null,
+    originalFileName: invoice.originalFileName || null,
+    createdAt: invoice.createdAt || null,
+    taxes: invoice.taxes || [],
+    items: invoice.items || [],
     owner: invoice.owner || 'Laura Gómez',
     status: invoice.status || 'Pendiente',
     category: invoice.category || 'Servicios',
@@ -338,6 +351,7 @@ export default function App() {
   const [notices, setNotices] = useState(false);
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [initialStatus, setInitialStatus] = useState('');
+  const [highlightedInvoiceId, setHighlightedInvoiceId] = useState('');
   useEffect(() => {
     fetch('/api/invoices').then(response => response.ok ? response.json() : []).then((records: any[]) => {
       const persisted = records.map(invoiceFromApi);
@@ -352,9 +366,10 @@ export default function App() {
     alerts: ['Alertas','Mantente al día con vencimientos y cambios importantes'],
     reports: ['Reportes','Analiza el comportamiento financiero de tus facturas'],
     settings: ['Configuración','Personaliza tu cuenta y las preferencias de TraceBill'],
+    workbook: ['Libro de facturas','Consulta tus facturas en una hoja dentro de TraceBill'],
   };
   const goInvoices = (status = '') => { setInitialStatus(status); setPage('invoices'); };
-  const save = (invoice: Invoice) => { setInvoices(current => [invoice, ...current.filter(item => item.id !== invoice.id)]); setPage('invoices'); setInitialStatus(''); setSelected(invoice); };
+  const save = (invoice: Invoice) => { setInvoices(current => [invoice, ...current.filter(item => item.id !== invoice.id)]); setPage('workbook'); setInitialStatus(''); setSelected(null); setHighlightedInvoiceId(invoice.id); };
   const updateStatus = (status: string) => {
     if (!selected) return;
     const next = {...selected, status};
@@ -366,11 +381,12 @@ export default function App() {
       {notices && <div className="notices-pop"><div className="section-head"><h2>Notificaciones</h2><button onClick={() => setNotices(false)}><Icon name="close"/></button></div><button onClick={() => {setNotices(false);setPage('alerts')}}><span className="alert-icon red"><Icon name="bell"/></span><span><strong>1 factura vencida</strong><small>Requiere atención inmediata</small></span></button><button onClick={() => {setNotices(false);setPage('alerts')}}><span className="alert-icon green"><Icon name="check"/></span><span><strong>Factura aprobada</strong><small>Sistemas Tecno S.A.</small></span></button></div>}
       <div className="content">
         {page === 'dashboard' && <Dashboard invoices={invoices} goInvoices={goInvoices} openInvoice={setSelected}/>}
-        {page === 'invoices' && <Invoices key={initialStatus} invoices={invoices} initialStatus={initialStatus} create={() => setPage('create')} openInvoice={setSelected}/>}
+        {page === 'invoices' && <Invoices key={initialStatus} invoices={invoices} initialStatus={initialStatus} create={() => setPage('create')} openInvoice={setSelected} openWorkbook={() => setPage('workbook')}/>}
         {page === 'create' && <CreateInvoice save={save} cancel={() => setPage('invoices')}/>}
         {page === 'alerts' && <Alerts invoices={invoices} openInvoice={setSelected}/>}
         {page === 'reports' && <Reports invoices={invoices}/>}
         {page === 'settings' && <Settings/>}
+        {page === 'workbook' && <InvoiceWorkbook invoices={invoices} initialInvoiceId={highlightedInvoiceId} onBack={() => setPage('invoices')}/>}
       </div>
     </main>
     <Drawer invoice={selected} close={() => setSelected(null)} update={updateStatus}/>
