@@ -78,9 +78,17 @@ export function InvoiceWorkbook({
       invoice.owner,
     ].join(' ').toLocaleLowerCase('es-CO').includes(query));
   }, [invoices, search]);
-  const total = invoices.reduce((sum, invoice) => sum + invoice.amount, 0);
-  const subtotal = invoices.reduce((sum, invoice) => sum + (invoice.subtotal ?? invoice.amount), 0);
-  const taxes = invoices.reduce((sum, invoice) => sum + (invoice.taxTotal ?? 0), 0);
+  const byCurrency = (amountFor: (invoice: WorkbookInvoice) => number) => {
+    const totals = new Map<string, number>();
+    invoices.forEach(invoice => {
+      const currency = invoice.currency || 'COP';
+      totals.set(currency, (totals.get(currency) || 0) + amountFor(invoice));
+    });
+    return Array.from(totals, ([currency, amount]) => money(amount, currency)).join(' · ') || money(0);
+  };
+  const total = byCurrency(invoice => invoice.amount);
+  const subtotal = byCurrency(invoice => invoice.subtotal ?? invoice.amount);
+  const taxes = byCurrency(invoice => invoice.taxTotal ?? 0);
   const highlightedRow = visibleInvoices.findIndex(invoice => invoice.id === initialInvoiceId);
   const itemRows = visibleInvoices.flatMap(invoice => (invoice.items || []).map((item, index) => ({ invoice, item, index })));
 
@@ -95,9 +103,9 @@ export function InvoiceWorkbook({
 
     <div className="workbook-summary" aria-label="Resumen del libro">
       <div><span>Facturas</span><strong>{invoices.length}</strong><small>Registros guardados</small></div>
-      <div><span>Subtotal</span><strong>{money(subtotal)}</strong><small>Antes de impuestos</small></div>
-      <div><span>Impuestos</span><strong>{money(taxes)}</strong><small>IVA y otros tributos</small></div>
-      <div className="workbook-total"><span>Total registrado</span><strong>{money(total)}</strong><small>Suma de facturas</small></div>
+      <div><span>Subtotal</span><strong title={subtotal}>{subtotal}</strong><small>Antes de impuestos · por moneda</small></div>
+      <div><span>Impuestos</span><strong title={taxes}>{taxes}</strong><small>IVA y otros tributos · por moneda</small></div>
+      <div className="workbook-total"><span>Total por moneda</span><strong title={total}>{total}</strong><small>Suma de facturas</small></div>
     </div>
 
     <div className="workbook-toolbar">
