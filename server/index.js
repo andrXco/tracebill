@@ -6,6 +6,7 @@ import express from 'express';
 import multer from 'multer';
 import { dataDir, listInvoices, saveInvoice, uploadDir } from './database.js';
 import { extractInvoice } from './extractor.js';
+import { createSpreadsheetIntegrationsRouter } from './spreadsheet-integrations.js';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -16,6 +17,7 @@ const upload = multer({
 });
 
 app.get('/api/health', (_request, response) => response.json({ ok: true }));
+app.use('/api/integrations/spreadsheets', createSpreadsheetIntegrationsRouter({ listInvoices }));
 
 app.post('/api/invoices/extract', upload.single('file'), async (request, response, next) => {
   try {
