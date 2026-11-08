@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
+import './InvoiceWorkbook.css';
 
 export type WorkbookInvoice = {
   id: string;
@@ -35,23 +36,49 @@ export type WorkbookInvoice = {
   }[];
 };
 
-type Sheet = 'invoices' | 'items';
-
-const money = (value: number | null | undefined, currency = 'COP') =>
-  value == null
-    ? '—'
-    : new Intl.NumberFormat('es-CO', { style: 'currency', currency, maximumFractionDigits: 0 }).format(value);
-
-const date = (value?: string | null) => {
-  if (!value) return '—';
-  const parsed = new Date(`${value.slice(0, 10)}T12:00:00`);
-  return Number.isNaN(parsed.getTime()) ? value : new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: 'short', year: 'numeric' }).format(parsed);
+type SpreadsheetProvider = {
+  id: 'google' | 'microsoft';
+  name: string;
+  configured: boolean;
+  missing: string[];
+  connected: boolean;
+  email: string | null;
+  connectedAt: string | null;
+  workbookId: string | null;
+  workbookUrl: string | null;
+  lastSyncAt: string | null;
+  lastError: string | null;
 };
 
-function SpreadsheetIcon() {
-  return <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18m6-18v18"/>
-  </svg>;
+type IntegrationStatus = { available: boolean; providers: Record<'google' | 'microsoft', SpreadsheetProvider> };
+type ProviderId = 'google' | 'microsoft';
+
+const providerOrder: ProviderId[] = ['google', 'microsoft'];
+
+function SpreadsheetIcon({ provider }: { provider: ProviderId }) {
+  return <span className={`cloud-sheet-icon ${provider}`} aria-hidden="true">
+    {provider === 'google' ? <span className="google-g">G</span> : <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M13.5 2.5H6a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" fill="#21a366"/><path d="M13.5 2.5V9H20" fill="#107c41"/><path d="M8 12h8M8 15h8M8 18h8M11 12v6m4-6v6" stroke="white" strokeWidth="1.2"/></svg>}
+  </span>;
+}
+
+function providerStartUrl(provider: ProviderId) {
+  return `/api/integrations/spreadsheets/${provider}/start`;
+}
+
+function resultMessage(result: string | null, provider: string | null) {
+  if (result === 'connected') return `Libro de ${provider === 'microsoft' ? 'Microsoft Excel' : 'Google Sheets'} conectado.`;
+  if (result === 'denied') return 'Se canceló la autorización del proveedor.';
+  if (result === 'invalid_state') return 'La autorización venció o no se pudo validar. Intenta conectar de nuevo.';
+  if (result === 'oauth_failed') return 'El proveedor no pudo completar la autorización.';
+  if (result === 'google_failed') return 'Google no pudo crear el libro. Revisa la configuración y los permisos de Sheets/Drive.';
+  if (result === 'microsoft_failed') return 'Microsoft no pudo crear el libro. Revisa la aplicación de Entra y los permisos de OneDrive.';
+  return '';
+}
+
+function formatTimestamp(value: string | null) {
+  if (!value) return 'Sin sincronizaciones todavía';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('es-CO');
 }
 
 export function InvoiceWorkbook({
@@ -63,79 +90,133 @@ export function InvoiceWorkbook({
   initialInvoiceId?: string;
   onBack: () => void;
 }) {
-  const [sheet, setSheet] = useState<Sheet>('invoices');
-  const [search, setSearch] = useState('');
-  const visibleInvoices = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase('es-CO');
-    if (!query) return invoices;
-    return invoices.filter(invoice => [
-      invoice.invoiceNumber || invoice.id,
-      invoice.provider,
-      invoice.supplierNit,
-      invoice.cufe,
-      invoice.status,
-      invoice.category,
-      invoice.owner,
-    ].join(' ').toLocaleLowerCase('es-CO').includes(query));
-  }, [invoices, search]);
-  const byCurrency = (amountFor: (invoice: WorkbookInvoice) => number) => {
-    const totals = new Map<string, number>();
-    invoices.forEach(invoice => {
-      const currency = invoice.currency || 'COP';
-      totals.set(currency, (totals.get(currency) || 0) + amountFor(invoice));
-    });
-    return Array.from(totals, ([currency, amount]) => money(amount, currency)).join(' · ') || money(0);
+  const [status, setStatus] = useState<IntegrationStatus | null>(null);
+  const [activeProvider, setActiveProvider] = useState<ProviderId>('google');
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const refreshStatus = async () => {
+    const response = await fetch('/api/integrations/spreadsheets/status');
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'No se pudo consultar la conexión de hojas.');
+    setStatus(result);
+    return result as IntegrationStatus;
   };
-  const total = byCurrency(invoice => invoice.amount);
-  const subtotal = byCurrency(invoice => invoice.subtotal ?? invoice.amount);
-  const taxes = byCurrency(invoice => invoice.taxTotal ?? 0);
-  const highlightedRow = visibleInvoices.findIndex(invoice => invoice.id === initialInvoiceId);
-  const itemRows = visibleInvoices.flatMap(invoice => (invoice.items || []).map((item, index) => ({ invoice, item, index })));
 
-  return <section className="invoice-workbook" aria-label="Libro de facturas en TraceBill">
-    <div className="workbook-heading">
-      <div className="workbook-title-group">
-        <span className="workbook-icon"><SpreadsheetIcon/></span>
-        <div><span className="eyebrow">LIBRO DE FACTURAS</span><h2>Facturas registradas</h2><p>Consulta y organiza las facturas en una hoja dentro de TraceBill.</p></div>
+  const sync = async (invoiceNumber?: string) => {
+    setError('');
+    setNotice('');
+    setSyncing(true);
+    try {
+      const response = await fetch('/api/integrations/spreadsheets/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(invoiceNumber ? { invoiceNumbers: [invoiceNumber] } : {}),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo actualizar la hoja.');
+      const failed = (result.results || []).filter((providerResult: { ok: boolean }) => !providerResult.ok);
+      if (failed.length) throw new Error(failed.map((item: { error: string }) => item.error).join(' · '));
+      const connectedCount = (result.results || []).filter((item: { ok: boolean }) => item.ok).length;
+      if (connectedCount) setNotice(invoiceNumber ? 'La factura se agregó al libro conectado.' : 'Los libros conectados están actualizados.');
+      await refreshStatus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo actualizar la hoja.');
+      try { await refreshStatus(); } catch { /* Keep the sync error visible. */ }
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('spreadsheet');
+    const provider = params.get('provider');
+    const message = resultMessage(result, provider);
+    if (message) {
+      if (result === 'connected') setNotice(message);
+      else setError(message);
+      params.delete('spreadsheet');
+      params.delete('provider');
+      const query = params.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    }
+    const load = async () => {
+      try {
+        const current = await refreshStatus();
+        if (cancelled) return;
+        const requested = provider === 'microsoft' ? 'microsoft' : provider === 'google' ? 'google' : null;
+        const connected = providerOrder.filter(id => current.providers[id]?.connected);
+        setActiveProvider(requested && connected.includes(requested) ? requested : connected[0] || 'google');
+        if (initialInvoiceId && connected.length) await sync(initialInvoiceId);
+      } catch (cause) {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : 'No se pudo consultar la conexión de hojas.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, [initialInvoiceId]);
+
+  const connectedProviders = status ? providerOrder.filter(id => status.providers[id]?.connected) : [];
+  const active = status?.providers[activeProvider];
+  const hasConfiguredProvider = status && providerOrder.some(id => status.providers[id]?.configured);
+
+  const disconnect = async (provider: ProviderId) => {
+    setError('');
+    try {
+      const response = await fetch(`/api/integrations/spreadsheets/${provider}`, { method: 'DELETE' });
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.error || 'No se pudo desconectar el proveedor.');
+      }
+      await refreshStatus();
+      const remaining = providerOrder.find(id => id !== provider && status?.providers[id]?.connected);
+      setActiveProvider(remaining || 'google');
+      setNotice('Cuenta desconectada. El archivo permanece en la cuenta del proveedor.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo desconectar el proveedor.');
+    }
+  };
+
+  return <section className="connected-workbook" aria-label="Libro real de facturas">
+    <div className="cloud-workbook-heading">
+      <div><span className="eyebrow">HOJA CONECTADA</span><h2>Libro de facturas</h2><p>Abre el libro real de Google Sheets o Microsoft Excel con sus funciones nativas.</p></div>
+      <button className="secondary" onClick={onBack}>Volver a facturas</button>
+    </div>
+
+    {error && <p className="cloud-workbook-error" role="alert">{error}</p>}
+    {notice && <p className="cloud-workbook-notice" role="status">{notice}</p>}
+    {loading ? <div className="cloud-workbook-loading">Consultando proveedores de hojas…</div> : !status ? <section className="cloud-workbook-empty"><strong>Servidor de TraceBill no disponible</strong><p>Comprueba que la API local esté iniciada y vuelve a cargar esta sección.</p></section> : !status.available ? <section className="cloud-workbook-empty"><strong>Integraciones deshabilitadas</strong><p>Las conexiones se habilitan después de incorporar inicio de sesión y contexto de empresa.</p></section> : connectedProviders.length === 0 ? <>
+      <div className="cloud-workbook-explainer"><strong>Conecta tu cuenta y TraceBill creará el libro por ti.</strong><p>El libro se guardará en la cuenta seleccionada, tendrá hojas de facturas y productos/servicios, y recibirá las facturas que registres.</p><small>Permisos solicitados: acceso al archivo creado por TraceBill en Google Drive, o escritura de archivos en OneDrive.</small></div>
+      {status && !hasConfiguredProvider && <p className="cloud-workbook-setup">Configura los datos OAuth del proveedor en el servidor. Consulta <code>docs/spreadsheet-integrations.md</code>.</p>}
+      <div className="cloud-provider-cards">{providerOrder.map(provider => {
+        const item = status.providers[provider];
+        return <article className="cloud-provider-card" key={provider}>
+          <SpreadsheetIcon provider={provider}/><div className="cloud-provider-copy"><strong>{item.name}</strong><p>{provider === 'google' ? 'Libro nativo en tu Google Drive.' : 'Libro .xlsx en OneDrive para Microsoft 365.'}</p>{!item.configured && <small>Falta: {item.missing.join(', ')}</small>}</div>
+          {item.configured ? <a className="primary" href={providerStartUrl(provider)}>Conectar y crear libro</a> : <button className="primary" disabled>Conexión sin configurar</button>}
+        </article>;
+      })}</div>
+    </> : <>
+      <div className="cloud-workbook-toolbar">
+        <div className="cloud-provider-tabs" role="tablist" aria-label="Libros conectados">{connectedProviders.map(provider => <button role="tab" aria-selected={activeProvider === provider} className={activeProvider === provider ? 'active' : ''} key={provider} onClick={() => setActiveProvider(provider)}><SpreadsheetIcon provider={provider}/>{status.providers[provider].name}</button>)}</div>
+        <div className="cloud-workbook-actions"><button className="secondary" disabled={syncing} onClick={() => sync()}>{syncing ? 'Sincronizando…' : 'Sincronizar facturas'}</button></div>
       </div>
-      <div className="workbook-heading-actions"><span className="workbook-local-badge"><i/>Disponible en la aplicación</span><button className="secondary" onClick={onBack}>Volver a facturas</button></div>
-    </div>
-
-    <div className="workbook-summary" aria-label="Resumen del libro">
-      <div><span>Facturas</span><strong>{invoices.length}</strong><small>Registros guardados</small></div>
-      <div><span>Subtotal</span><strong title={subtotal}>{subtotal}</strong><small>Antes de impuestos · por moneda</small></div>
-      <div><span>Impuestos</span><strong title={taxes}>{taxes}</strong><small>IVA y otros tributos · por moneda</small></div>
-      <div className="workbook-total"><span>Total por moneda</span><strong title={total}>{total}</strong><small>Suma de facturas</small></div>
-    </div>
-
-    <div className="workbook-toolbar">
-      <div className="workbook-tabs" role="tablist" aria-label="Hojas del libro">
-        <button role="tab" aria-selected={sheet === 'invoices'} className={sheet === 'invoices' ? 'active' : ''} onClick={() => setSheet('invoices')}>Facturas <b>{visibleInvoices.length}</b></button>
-        <button role="tab" aria-selected={sheet === 'items'} className={sheet === 'items' ? 'active' : ''} onClick={() => setSheet('items')}>Productos y servicios <b>{itemRows.length}</b></button>
-      </div>
-      <label className="workbook-search"><span aria-hidden="true">⌕</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar en el libro" aria-label="Buscar en el libro"/></label>
-    </div>
-
-    <div className="workbook-grid-frame">
-      <div className="workbook-grid-scroll">
-        {sheet === 'invoices' ? <table className="workbook-grid">
-          <thead><tr className="workbook-letters"><th className="row-number">#</th>{['A','B','C','D','E','F','G','H','I','J','K','L','M','N'].map(letter => <th key={letter}>{letter}</th>)}</tr>
-            <tr><th className="row-number">1</th><th>N° factura</th><th>Proveedor</th><th>NIT / RUT</th><th>CUFE</th><th>Emisión</th><th>Vencimiento</th><th>Subtotal</th><th>Impuestos</th><th>Total</th><th>Moneda</th><th>Categoría</th><th>Responsable</th><th>Estado</th><th>Origen</th></tr></thead>
-          <tbody>{visibleInvoices.map((invoice, index) => <tr key={invoice.id} className={invoice.id === initialInvoiceId ? 'highlighted' : ''}>
-            <th className="row-number">{index + 2}</th><td className="workbook-number-cell">{invoice.invoiceNumber || invoice.id}</td><td>{invoice.provider || '—'}</td><td>{invoice.supplierNit || '—'}</td><td className="workbook-cufe">{invoice.cufe || '—'}</td><td>{date(invoice.issueDate) === '—' ? invoice.received : date(invoice.issueDate)}</td><td>{date(invoice.dueDate) === '—' ? invoice.due : date(invoice.dueDate)}</td><td className="numeric-cell">{money(invoice.subtotal ?? invoice.amount, invoice.currency)}</td><td className="numeric-cell">{money(invoice.taxTotal, invoice.currency)}</td><td className="numeric-cell workbook-amount">{money(invoice.amount, invoice.currency)}</td><td>{invoice.currency || 'COP'}</td><td>{invoice.category}</td><td>{invoice.owner}</td><td><span className={`workbook-status ${invoice.status.toLowerCase().replaceAll(' ', '-')}`}>{invoice.status}</span></td><td>{invoice.sourceEmail ? 'Correo' : invoice.sourceType ? invoice.sourceType.toUpperCase() : 'Manual'}</td>
-          </tr>)}</tbody>
-        </table> : <table className="workbook-grid item-sheet">
-          <thead><tr className="workbook-letters"><th className="row-number">#</th>{['A','B','C','D','E','F','G','H'].map(letter => <th key={letter}>{letter}</th>)}</tr>
-            <tr><th className="row-number">1</th><th>N° factura</th><th>Proveedor</th><th>Línea</th><th>Producto o servicio</th><th>Cantidad</th><th>Valor unitario</th><th>Impuesto</th><th>Subtotal</th></tr></thead>
-          <tbody>{itemRows.map(({ invoice, item, index }, row) => <tr key={`${invoice.id}-${index}`}>
-            <th className="row-number">{row + 2}</th><td className="workbook-number-cell">{invoice.invoiceNumber || invoice.id}</td><td>{invoice.provider || '—'}</td><td>{item.lineNumber || index + 1}</td><td>{item.description || '—'}</td><td className="numeric-cell">{item.quantity ?? '—'}</td><td className="numeric-cell">{money(item.unitPrice, invoice.currency)}</td><td className="numeric-cell">{money(item.taxes?.reduce((sum, tax) => sum + (tax.amount ?? 0), 0), invoice.currency)}</td><td className="numeric-cell workbook-amount">{money(item.subtotal, invoice.currency)}</td>
-          </tr>)}</tbody>
-        </table>}
-        {sheet === 'invoices' && visibleInvoices.length === 0 && <div className="workbook-empty">No hay facturas que coincidan con la búsqueda.</div>}
-        {sheet === 'items' && itemRows.length === 0 && <div className="workbook-empty">Las facturas registradas no tienen productos o servicios detallados.</div>}
-      </div>
-      <div className="workbook-grid-footer"><span><i/> Libro guardado en TraceBill</span><span>{sheet === 'invoices' ? `${visibleInvoices.length} filas` : `${itemRows.length} filas`}</span></div>
-    </div>
-    {highlightedRow >= 0 && <p className="workbook-save-note" role="status">La factura recién registrada está resaltada en la hoja.</p>}
+      {active?.workbookUrl && <div className="cloud-provider-view">
+        <div className="cloud-provider-meta"><span><strong>{active.name}</strong><small>{active.email || 'Cuenta conectada'} · última sincronización: {formatTimestamp(active.lastSyncAt)}</small></span><button className="link" onClick={() => disconnect(activeProvider)}>Desconectar</button></div>
+        <div className={`cloud-native-card ${activeProvider}`}>
+          <SpreadsheetIcon provider={activeProvider}/>
+          <div><strong>Tu libro real está listo</strong><p>Las facturas se guardan en la cuenta conectada y se sincronizan con sus hojas nativas.</p><small>El editor completo abre en una pestaña nueva; el libro permanece en la nube y no se descarga.</small></div>
+          <a className="primary" href={active.workbookUrl} target="_blank" rel="noreferrer">Abrir en {active.name}</a>
+        </div>
+        {active.lastError && <p className="cloud-workbook-error" role="alert">Último error de sincronización: {active.lastError}</p>}
+      </div>}
+      {providerOrder.filter(provider => !status.providers[provider].connected).map(provider => <div className="cloud-add-provider" key={provider}>{status.providers[provider].configured ? <a className="link" href={providerStartUrl(provider)}>+ Conectar también {status.providers[provider].name}</a> : <small>Para conectar {status.providers[provider].name}, falta: {status.providers[provider].missing.join(', ')}</small>}</div>)}
+    </>}
+    <div className="cloud-workbook-footnote">El libro es un documento real de tu cuenta de Google Drive o OneDrive. TraceBill envía las facturas al proveedor; las modificaciones hechas allí no cambian los datos guardados en TraceBill.</div>
   </section>;
 }

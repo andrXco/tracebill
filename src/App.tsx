@@ -345,7 +345,10 @@ function Drawer({ invoice, close, update }: { invoice: Invoice | null; close: ()
 }
 
 export default function App() {
-  const [page, setPage] = useState<Page>('dashboard');
+  const [page, setPage] = useState<Page>(() => {
+    const requested = new URLSearchParams(window.location.search).get('page');
+    return requested === 'settings' || requested === 'workbook' ? requested : 'dashboard';
+  });
   const [invoices, setInvoices] = useState(invoicesSeed);
   const [menu, setMenu] = useState(false);
   const [notices, setNotices] = useState(false);
