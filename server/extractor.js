@@ -268,12 +268,29 @@ export function extractPdfText(text, { ocr = false } = {}) {
   return data;
 }
 
-export async function extractPdf(buffer, dataDir) {
+export class PdfPasswordRequiredError extends Error {
+  constructor(incorrect = false) {
+    super(incorrect ? 'La contraseña del PDF no es correcta.' : 'Este PDF está protegido. Ingresa su contraseña para continuar.');
+    this.name = 'PdfPasswordRequiredError';
+    this.code = 'PDF_PASSWORD_REQUIRED';
+    this.incorrect = incorrect;
+  }
+}
+
+export async function extractPdf(buffer, dataDir, { password } = {}) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const pdfModulePath = fileURLToPath(import.meta.resolve('pdfjs-dist/legacy/build/pdf.mjs'));
   const standardFontDataUrl = `${path.resolve(path.dirname(pdfModulePath), '..', '..', 'standard_fonts').replace(/\\/g, '/')}/`;
-  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer), standardFontDataUrl, useWorkerFetch: false, isEvalSupported: false });
-  const pdf = await loadingTask.promise;
+  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer), standardFontDataUrl, useWorkerFetch: false, isEvalSupported: false, ...(password ? { password } : {}) });
+  let pdf;
+  try {
+    pdf = await loadingTask.promise;
+  } catch (error) {
+    if (error?.name === 'PasswordException' || error?.code === 1 || error?.code === 2) {
+      throw new PdfPasswordRequiredError(Boolean(password) || error.code === 2);
+    }
+    throw error;
+  }
   try {
     const pages = [];
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
@@ -327,7 +344,7 @@ export async function extractPdf(buffer, dataDir) {
   }
 }
 
-export async function extractInvoice(file, dataDir) {
+export async function extractInvoice(file, dataDir, options = {}) {
   const extension = path.extname(file.originalname).toLowerCase();
   if (extension === '.xml' || file.mimetype === 'application/xml' || file.mimetype === 'text/xml') {
     const data = extractXml(file.buffer.toString('utf8'));
@@ -335,6 +352,6 @@ export async function extractInvoice(file, dataDir) {
     data.extractionNotes = [];
     return data;
   }
-  if (extension === '.pdf' || file.mimetype === 'application/pdf') return extractPdf(file.buffer, dataDir);
+  if (extension === '.pdf' || file.mimetype === 'application/pdf') return extractPdf(file.buffer, dataDir, options);
   throw new Error('Formato no compatible. Cargue un XML o PDF de factura.');
 }

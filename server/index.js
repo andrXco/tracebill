@@ -6,6 +6,8 @@ import express from 'express';
 import multer from 'multer';
 import { dataDir, listInvoices, saveInvoice, uploadDir } from './database.js';
 import { extractInvoice } from './extractor.js';
+import { createSpreadsheetIntegrationsRouter } from './spreadsheet-integrations.js';
+import { createGoogleMailRouter, startGoogleMailSyncScheduler } from './google-mail.js';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -16,6 +18,8 @@ const upload = multer({
 });
 
 app.get('/api/health', (_request, response) => response.json({ ok: true }));
+app.use('/api/integrations/google', createGoogleMailRouter());
+app.use('/api/integrations/spreadsheets', createSpreadsheetIntegrationsRouter({ listInvoices }));
 
 app.post('/api/invoices/extract', upload.single('file'), async (request, response, next) => {
   try {
@@ -76,6 +80,9 @@ app.post('/api/invoices', async (request, response, next) => {
     });
     response.status(201).json(saved);
   } catch (error) {
+    if (error?.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return response.status(409).json({ error: 'Ese adjunto de Gmail ya se registró como factura.' });
+    }
     next(error);
   }
 });
@@ -108,5 +115,8 @@ export { app };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.API_PORT || 3001);
-  app.listen(port, () => console.log(`TraceBill API disponible en http://localhost:${port}`));
+  app.listen(port, '127.0.0.1', () => {
+    startGoogleMailSyncScheduler();
+    console.log(`TraceBill API disponible en http://localhost:${port}`);
+  });
 }

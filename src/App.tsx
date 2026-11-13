@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { InvoiceWorkbook, type WorkbookInvoice } from './InvoiceWorkbook';
 
-type Page = 'dashboard' | 'invoices' | 'create' | 'alerts' | 'reports' | 'settings';
-type Invoice = {
-  id: string; provider: string; received: string; due: string; amount: number;
-  owner: string; status: string; category: string;
-};
+type Page = 'dashboard' | 'invoices' | 'create' | 'alerts' | 'reports' | 'settings' | 'workbook';
+type Invoice = WorkbookInvoice;
 
 type Tax = { code?: string; name: string; rate: number | null; taxableAmount?: number | null; amount: number | null };
 type Item = { lineNumber?: string; description: string; itemCode?: string; quantity: number | null; unitCode?: string; unitPrice: number | null; subtotal: number | null; taxes: Tax[] };
@@ -14,7 +12,13 @@ type Draft = {
   total: string; description: string; owner: string; category: string; taxes: Tax[]; items: Item[];
   fieldStates: Record<string, { status: 'extracted' | 'missing' | 'review'; source?: string | null }>;
   sourceType: string; sourceRef: string; originalFileName: string; extractionNotes: string[];
+  sourceEmail: string; sourceSubject: string; sourceMessageId: string; sourceAttachmentId: string;
 };
+type GmailAttachment = { id: string; name: string; mimeType: string; size: number };
+type ArchiveEntry = { index: number; name: string; size: number; extension: string };
+type AttachmentDialogState = { message: GmailMessage; attachment: GmailAttachment; entries: ArchiveEntry[]; entryIndex?: number; needsPassword: boolean; incorrectPassword: boolean };
+type GmailMessage = { id: string; threadId: string; sender: string; subject: string; receivedAt: string; snippet: string; attachments: GmailAttachment[] };
+type GoogleStatus = { configured: boolean; missing: string[]; connected: boolean; email: string | null; connectedAt: string | null; messages: GmailMessage[] };
 
 const invoicesSeed: Invoice[] = [
   { id: 'FV-2024-001', provider: 'Sistemas Tecno S.A.', received: '18 Jun 2024', due: '28 Jun 2024', amount: 4800000, owner: 'Laura Gómez', status: 'Aprobada', category: 'Tecnología' },
@@ -53,6 +57,9 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     upload: <><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 15v5h16v-5"/></>,
     check: <path d="m5 12 4 4L19 6"/>,
     download: <><path d="M12 3v12m0 0 5-5m-5 5-5-5"/><path d="M4 19h16"/></>,
+    mail: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></>,
+    refresh: <><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.6 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.4-3"/></>,
+    shield: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></>,
     dots: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
   };
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
@@ -68,7 +75,7 @@ function Sidebar({ page, setPage, open, close }: { page: Page; setPage: (p: Page
     <aside className={open ? 'sidebar open' : 'sidebar'}>
       <div className="brand"><span className="brand-mark"><Icon name="file" size={19}/></span><strong>TraceBill</strong></div>
       <nav>
-        {nav.map(([id, icon, label]) => <button key={id} className={page === id || (page === 'create' && id === 'invoices') ? 'active' : ''} onClick={() => { setPage(id); close(); }}>
+        {nav.map(([id, icon, label]) => <button key={id} className={page === id || (page === 'create' && id === 'invoices') || (page === 'workbook' && id === 'invoices') ? 'active' : ''} onClick={() => { setPage(id); close(); }}>
           <Icon name={icon}/><span>{label}</span>{id === 'alerts' && <b className="badge">3</b>}
         </button>)}
       </nav>
@@ -129,7 +136,7 @@ function InvoiceTable({ invoices, openInvoice }: { invoices: Invoice[]; openInvo
   </table>{invoices.length === 0 && <div className="empty"><Icon name="search" size={28}/><strong>No encontramos facturas</strong><span>Prueba ajustando los filtros.</span></div>}</div>;
 }
 
-function Invoices({ invoices, initialStatus, create, openInvoice }: { invoices: Invoice[]; initialStatus: string; create: () => void; openInvoice: (i: Invoice) => void }) {
+function Invoices({ invoices, initialStatus, create, openInvoice, openWorkbook }: { invoices: Invoice[]; initialStatus: string; create: () => void; openInvoice: (i: Invoice) => void; openWorkbook: () => void }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState(initialStatus);
   const [provider, setProvider] = useState('');
@@ -142,6 +149,7 @@ function Invoices({ invoices, initialStatus, create, openInvoice }: { invoices: 
       <label className="search"><Icon name="search"/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar factura o proveedor..." /></label>
       <select value={status} onChange={e => setStatus(e.target.value)}><option value="">Todos los estados</option>{Object.keys(statusClass).map(s => <option key={s}>{s}</option>)}</select>
       <select value={provider} onChange={e => setProvider(e.target.value)}><option value="">Todos los proveedores</option>{[...new Set(invoices.map(i => i.provider))].map(p => <option key={p}>{p}</option>)}</select>
+      <button className="secondary workbook-open-button" onClick={openWorkbook}><Icon name="file"/> Ver Google Sheets</button>
       <button className="primary" onClick={create}><Icon name="plus"/> Registrar factura</button>
     </div>
     <div className="filter-chips">{Object.keys(statusClass).map(s => <button className={status === s ? 'selected' : ''} onClick={() => setStatus(status === s ? '' : s)} key={s}><i className={statusClass[s]}/>{s} <b>{invoices.filter(i => i.status === s).length}</b></button>)}</div>
@@ -169,9 +177,24 @@ function invoiceFromApi(invoice: any): Invoice {
     received: dateLabel(invoice.issueDate),
     due: dateLabel(invoice.dueDate),
     amount: Number(invoice.total || 0),
+    invoiceNumber: invoice.invoiceNumber,
+    supplierNit: invoice.supplierNit || null,
+    cufe: invoice.cufe || null,
+    issueDate: invoice.issueDate || null,
+    dueDate: invoice.dueDate || null,
+    currency: invoice.currency || 'COP',
+    subtotal: invoice.subtotal ?? null,
+    taxTotal: invoice.taxTotal ?? null,
+    description: invoice.description || null,
+    sourceType: invoice.sourceType || null,
+    originalFileName: invoice.originalFileName || null,
+    createdAt: invoice.createdAt || null,
+    taxes: invoice.taxes || [],
+    items: invoice.items || [],
     owner: invoice.owner || 'Laura Gómez',
     status: invoice.status || 'Pendiente',
     category: invoice.category || 'Servicios',
+    sourceEmail: invoice.sourceEmail || null,
   };
 }
 
@@ -179,12 +202,28 @@ const emptyDraft = (): Draft => ({
   invoiceNumber: '', supplierName: '', supplierNit: '', cufe: '', issueDate: '', dueDate: '',
   currency: 'COP', subtotal: '', taxTotal: '', total: '', description: '', owner: 'Laura Gómez',
   category: 'Servicios', taxes: [], items: [], fieldStates: {}, sourceType: '', sourceRef: '',
-  originalFileName: '', extractionNotes: [],
+  originalFileName: '', extractionNotes: [], sourceEmail: '', sourceSubject: '', sourceMessageId: '', sourceAttachmentId: '',
 });
 
-function CreateInvoice({ save, cancel }: { save: (i: Invoice) => void; cancel: () => void }) {
+function draftFromExtraction(result: any, fallbackName = ''): Draft {
+  return {
+    ...emptyDraft(), invoiceNumber: result.invoiceNumber || '', supplierName: result.supplierName || '',
+    supplierNit: result.supplierNit || '', cufe: result.cufe || '', issueDate: result.issueDate || '',
+    dueDate: result.dueDate || '', currency: result.currency || 'COP',
+    subtotal: result.subtotal == null ? '' : String(result.subtotal),
+    taxTotal: result.taxTotal == null ? '' : String(result.taxTotal),
+    total: result.total == null ? '' : String(result.total), description: result.description || '',
+    taxes: result.taxes || [], items: result.items || [], fieldStates: result.fieldStates || {},
+    sourceType: result.sourceType || 'xml', sourceRef: result.sourceRef || '',
+    originalFileName: result.originalFileName || fallbackName, extractionNotes: result.extractionNotes || [],
+    sourceEmail: result.sourceEmail || '', sourceSubject: result.sourceSubject || '',
+    sourceMessageId: result.sourceMessageId || '', sourceAttachmentId: result.sourceAttachmentId || '',
+  };
+}
+
+function CreateInvoice({ save, cancel, initialDraft }: { save: (i: Invoice) => void; cancel: () => void; initialDraft?: Draft | null }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState<Draft>(emptyDraft);
+  const [form, setForm] = useState<Draft>(() => initialDraft || emptyDraft());
   const [processing, setProcessing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -204,17 +243,7 @@ function CreateInvoice({ save, cancel }: { save: (i: Invoice) => void; cancel: (
       const response = await fetch('/api/invoices/extract', { method: 'POST', body });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'No se pudo leer la factura.');
-      setForm({
-        ...emptyDraft(), invoiceNumber: result.invoiceNumber || '', supplierName: result.supplierName || '',
-        supplierNit: result.supplierNit || '', cufe: result.cufe || '', issueDate: result.issueDate || '',
-        dueDate: result.dueDate || '', currency: result.currency || 'COP',
-        subtotal: result.subtotal == null ? '' : String(result.subtotal),
-        taxTotal: result.taxTotal == null ? '' : String(result.taxTotal),
-        total: result.total == null ? '' : String(result.total), description: result.description || '',
-        taxes: result.taxes || [], items: result.items || [], fieldStates: result.fieldStates || {},
-        sourceType: result.sourceType || 'xml', sourceRef: result.sourceRef, originalFileName: result.originalFileName || file.name,
-        extractionNotes: result.extractionNotes || [],
-      });
+      setForm(draftFromExtraction(result, file.name));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo procesar el archivo.');
     } finally {
@@ -248,6 +277,7 @@ function CreateInvoice({ save, cancel }: { save: (i: Invoice) => void; cancel: (
           <button className="document-preview" onClick={() => inputRef.current?.click()} disabled={processing}>
             <span className="pdf">{form.originalFileName.toLowerCase().endsWith('.xml') ? 'XML' : 'PDF'}</span><span><strong>{processing ? 'Extrayendo datos…' : form.originalFileName || 'Selecciona un documento'}</strong><small>{processing ? 'El procesamiento se realiza en este equipo' : form.sourceType ? 'Archivo procesado y listo para revisar' : 'XML o PDF · Extracción local · Máx. 10 MB'}</small></span><span className="secondary"><Icon name="upload" size={15}/>{form.originalFileName ? 'Cambiar archivo' : 'Subir archivo'}</span>
           </button>
+          {form.sourceEmail && <p className="email-origin-note"><Icon name="mail" size={14}/><span>Recibida desde <strong>{form.sourceEmail}</strong><small>{form.sourceSubject}</small></span></p>}
           {error && <p className="form-error" role="alert">{error}</p>}
           {form.extractionNotes.map(note => <p className="review-note" key={note}>{note}</p>)}
         </section>
@@ -310,14 +340,125 @@ function Reports({ invoices }: { invoices: Invoice[] }) {
   </>;
 }
 
-function Settings() {
-  const [tab, setTab] = useState('Perfil');
+function GoogleIntegration({ onImportAttachment }: { onImportAttachment: (draft: Draft) => void }) {
+  const [status, setStatus] = useState<GoogleStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [importing, setImporting] = useState('');
+  const [attachmentDialog, setAttachmentDialog] = useState<AttachmentDialogState | null>(null);
+  const [attachmentPassword, setAttachmentPassword] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const refreshStatus = async () => {
+    const response = await fetch('/api/integrations/google/status');
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'No se pudo consultar la conexión de Google.');
+    setStatus(result);
+  };
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('google');
+    if (result) {
+      const messages: Record<string, string> = {
+        connected: 'Cuenta de Google conectada.', denied: 'Se canceló la autorización de Google.',
+        invalid_state: 'La autorización venció o no se pudo validar. Intenta conectar de nuevo.',
+        missing_refresh_token: 'Google no entregó acceso persistente. Desconecta TraceBill desde tu cuenta Google e inténtalo de nuevo.',
+        account_mismatch: 'Conecta Gmail y Google Sheets con el mismo correo Google.',
+        oauth_failed: 'Google no pudo completar la conexión. Revisa la configuración OAuth del servidor.',
+      };
+      if (result === 'connected') setNotice(messages[result]);
+      else setError(messages[result] || 'No se pudo conectar con Google.');
+      params.delete('google');
+      const query = params.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    }
+    refreshStatus().catch((cause) => setError(cause instanceof Error ? cause.message : 'No se pudo consultar la conexión.')).finally(() => setLoading(false));
+    const timer = window.setInterval(() => refreshStatus().catch(() => {}), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const sync = async () => {
+    setError(''); setNotice(''); setSyncing(true);
+    try {
+      const response = await fetch('/api/integrations/google/sync', { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo sincronizar el buzón.');
+      setStatus(current => current ? { ...current, messages: result.messages } : current);
+      setNotice(`Sincronización lista: se revisaron ${result.checked} correos y se detectaron ${result.found} con adjuntos de factura.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo sincronizar el buzón.');
+    } finally { setSyncing(false); }
+  };
+  const disconnect = async () => {
+    setError(''); setNotice('');
+    try {
+      const response = await fetch('/api/integrations/google/connection', { method: 'DELETE' });
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.error || 'No se pudo desconectar Google.');
+      }
+      await refreshStatus();
+      setNotice('Buzón desconectado.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo desconectar Google.');
+    }
+  };
+  const importAttachment = async (message: GmailMessage, attachment: GmailAttachment, entryIndex?: number, password = '') => {
+    const key = `${message.id}:${attachment.id}`;
+    setError(''); setImporting(key);
+    try {
+      const response = await fetch(`/api/integrations/google/messages/${encodeURIComponent(message.id)}/attachments/${encodeURIComponent(attachment.id)}/extract`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...(entryIndex == null ? {} : { entryIndex }), ...(password ? { password } : {}) }),
+      });
+      const result = await response.json();
+      if (result.requiresSelection) {
+        if (result.entries.length === 1) return await importAttachment(message, attachment, result.entries[0].index, password);
+        setAttachmentDialog({ message, attachment, entries: result.entries, needsPassword: false, incorrectPassword: false });
+        return;
+      }
+      if (result.requiresPassword) {
+        setAttachmentDialog((current) => ({
+          message,
+          attachment,
+          entries: current?.message.id === message.id && current.attachment.id === attachment.id ? current.entries : [],
+          entryIndex,
+          needsPassword: true,
+          incorrectPassword: result.incorrectPassword,
+        }));
+        setAttachmentPassword('');
+        return;
+      }
+      if (!response.ok) throw new Error(result.error || 'No se pudo extraer el adjunto.');
+      setAttachmentDialog(null);
+      setAttachmentPassword('');
+      onImportAttachment(draftFromExtraction(result, attachment.name));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo importar el adjunto.');
+    } finally { setImporting(''); }
+  };
+  return <div className="settings-content integration-content">
+    <div className="settings-heading"><span className="large-avatar google-avatar"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /></span><div><h2>Gmail</h2><p>Conecta el Gmail que recibe facturas. Usa esa misma cuenta al crear tu libro en Google Sheets.</p></div></div>
+    {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="google-notice" role="status"><Icon name="check" size={15}/>{notice}</p>}
+    {loading ? <div className="google-loading">Consultando la conexión de Google…</div> : !status ? <section className="google-connect-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>Servidor de TraceBill no disponible</strong><small>No se pudo consultar el estado de la conexión.</small></div><span className="integration-disconnected">Sin respuesta</span></div><div className="google-setup-instructions"><p>Comprueba que la API local esté iniciada y vuelve a cargar esta sección. TraceBill no ha intentado conectar ninguna cuenta.</p></div></section> : !status.configured ? <section className="google-connect-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>Gmail</strong><small>El servidor aún no tiene credenciales OAuth de Google configuradas.</small></div><span className="integration-disconnected">No configurado</span></div><div className="google-setup-instructions"><strong>Para activar la conexión real:</strong><ol><li>Crea un cliente OAuth de tipo aplicación web en Google Cloud.</li><li>Registra la URL de retorno que usará TraceBill.</li><li>Agrega las credenciales y la clave de cifrado al archivo local <code>.env</code>.</li></ol><p>Variables pendientes: {status.missing.join(', ') || 'ninguna'}</p></div></section> : !status.connected ? <section className="google-connect-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>Gmail</strong><small>La autorización abrirá Google y solicitará permiso de solo lectura para Gmail.</small></div><span className="integration-disconnected">Desconectado</span></div><div className="google-connect-details"><div><Icon name="check" size={15}/><span>Se conectará la cuenta que elijas en Google</span></div><div><Icon name="check" size={15}/><span>TraceBill buscará PDF, XML y ZIP recientes en Recibidos</span></div><div><Icon name="check" size={15}/><span>Tú revisas los datos antes de registrar cada factura</span></div></div><a className="primary google-connect-button" href="/api/integrations/google/start"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" />Conectar Gmail</a></section> : <>
+      <section className="google-connected-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>{status.email}</strong><small>Cuenta de Gmail conectada a TraceBill</small></div><span className="integration-connected"><i/>Conectado</span></div><div className="google-connection-meta"><span><small>Proveedor</small><strong>Gmail</strong></span><span><small>Correos detectados</small><strong>{status.messages.length}</strong></span><span><small>Sincronización</small><strong>Automática cada 5 min</strong></span></div><div className="google-connected-actions"><button className="primary" onClick={sync} disabled={syncing}><Icon name="refresh"/>{syncing ? 'Sincronizando…' : 'Sincronizar ahora'}</button><button className="ghost" onClick={disconnect}>Desconectar</button><span>Solo lectura · No se envían ni modifican correos</span></div></section>
+      <section className="google-activity"><div className="section-head"><div><h2>Correos detectados</h2><p>Mensajes reales con adjuntos PDF, XML o ZIP encontrados en Recibidos</p></div></div>
+        {status.messages.length === 0 ? <p className="google-empty">Todavía no hay correos sincronizados. Pulsa “Sincronizar ahora” para revisar el buzón.</p> : <div className="google-activity-list">{status.messages.map(message => <article className="gmail-message" key={message.id}><div className="gmail-message-heading"><span className="gmail-sender-avatar">{(message.sender.match(/^[^<]*/)?.[0] || 'C').trim().slice(0, 2).toUpperCase()}</span><span><strong>{message.sender}</strong><small>{message.subject} · {message.receivedAt ? new Date(message.receivedAt).toLocaleString('es-CO') : ''}</small></span></div>{message.attachments.map(attachment => { const key = `${message.id}:${attachment.id}`; const extension = attachment.name.toLowerCase().split('.').pop(); const kind = extension === 'xml' ? 'xml' : extension === 'zip' ? 'zip' : 'pdf'; return <div className="gmail-attachment-row" key={key}><span className={`attachment-badge ${kind}`}>{kind.toUpperCase()}</span><span className="gmail-attachment-name">{attachment.name}<small>{Math.max(1, Math.round(attachment.size / 1024))} KB</small></span><button className="ghost" disabled={importing === key} onClick={() => importAttachment(message, attachment)}>{importing === key ? 'Leyendo…' : kind === 'zip' ? 'Abrir ZIP' : 'Preparar factura'}</button></div>; })}</article>)}</div>}
+      </section>
+    </>}
+    <div className="google-setup-note"><Icon name="shield" size={15}/><span>TraceBill solicita únicamente permiso de lectura de Gmail. Google puede exigir verificación del permiso antes de habilitar cuentas externas en producción.</span></div>
+    {attachmentDialog && <div className="oauth-overlay" role="presentation"><section className="oauth-dialog gmail-import-dialog" role="dialog" aria-modal="true" aria-labelledby="gmail-import-title"><div className="oauth-dialog-brand"><img className="gmail-logo" src="/gmail-logo.png" alt=""/><strong>Preparar factura desde Gmail</strong><button className="icon-btn" onClick={() => {setAttachmentDialog(null);setAttachmentPassword('')}} aria-label="Cerrar">×</button></div><h2 id="gmail-import-title">{attachmentDialog.needsPassword ? 'Ingresa la contraseña del PDF' : 'Elige el archivo de factura'}</h2><p className="oauth-copy">{attachmentDialog.needsPassword ? `El archivo ${attachmentDialog.entries.find(entry => entry.index === attachmentDialog.entryIndex)?.name || attachmentDialog.attachment.name} está protegido. TraceBill usará esta contraseña solo para abrir el PDF en este equipo.` : `TraceBill encontró ${attachmentDialog.entries.length} archivos PDF/XML dentro de ${attachmentDialog.attachment.name}.`}</p>{attachmentDialog.needsPassword ? <label className="gmail-password-field">Contraseña del PDF<input autoFocus type="password" autoComplete="off" value={attachmentPassword} onChange={event => setAttachmentPassword(event.target.value)} onKeyDown={event => {if (event.key === 'Enter' && attachmentPassword) importAttachment(attachmentDialog.message, attachmentDialog.attachment, attachmentDialog.entryIndex, attachmentPassword)}} placeholder="Escribe la contraseña"/></label> : <label className="gmail-password-field">Factura<select value={attachmentDialog.entryIndex ?? ''} onChange={event => setAttachmentDialog(current => current ? {...current, entryIndex: Number(event.target.value)} : current)}><option value="" disabled>Selecciona un PDF o XML</option>{attachmentDialog.entries.map(entry => <option value={entry.index} key={entry.index}>{entry.name} · {Math.max(1, Math.round(entry.size / 1024))} KB</option>)}</select></label>}{attachmentDialog.incorrectPassword && <p className="form-error" role="alert">La contraseña no coincide. Revisa el dato e inténtalo de nuevo.</p>}<div className="oauth-actions"><button className="ghost" onClick={() => {setAttachmentDialog(null);setAttachmentPassword('')}}>Cancelar</button><button className="primary" disabled={importing !== '' || (attachmentDialog.needsPassword ? !attachmentPassword : attachmentDialog.entryIndex == null)} onClick={() => importAttachment(attachmentDialog.message, attachmentDialog.attachment, attachmentDialog.entryIndex, attachmentPassword)}>{importing ? 'Procesando…' : 'Continuar'}</button></div></section></div>}
+  </div>;
+}
+
+function Settings({ onImportAttachment }: { onImportAttachment: (draft: Draft) => void }) {
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'Integraciones' ? 'Integraciones' : 'Perfil');
   const [saved, setSaved] = useState(false);
   return <section className="card settings-card"><div className="settings-tabs">{['Perfil','Empresa','Notificaciones','Integraciones'].map(x => <button className={tab === x ? 'active' : ''} onClick={() => {setTab(x);setSaved(false)}} key={x}>{x}</button>)}</div>
-    <div className="settings-content"><div className="settings-heading"><span className="large-avatar">{tab.slice(0,2).toUpperCase()}</span><div><h2>{tab}</h2><p>Administra la información y preferencias de {tab.toLowerCase()}.</p></div></div>
+    {tab === 'Integraciones' ? <GoogleIntegration onImportAttachment={onImportAttachment}/> : <div className="settings-content"><div className="settings-heading"><span className="large-avatar">{tab.slice(0,2).toUpperCase()}</span><div><h2>{tab}</h2><p>Administra la información y preferencias de {tab.toLowerCase()}.</p></div></div>
       <div className="form-grid">{tab === 'Perfil' ? <><Field label="Nombre completo"><input defaultValue="Laura Gómez"/></Field><Field label="Correo electrónico"><input defaultValue="laura.gomez@tecno.com"/></Field><Field label="Cargo"><input defaultValue="Administradora financiera"/></Field><Field label="Teléfono"><input defaultValue="+57 300 555 0182"/></Field></> : tab === 'Empresa' ? <><Field label="Razón social"><input defaultValue="Tecno Construcciones S.A.S."/></Field><Field label="NIT"><input defaultValue="901.456.789-2"/></Field><Field label="Ciudad"><input defaultValue="Bogotá, Colombia"/></Field><Field label="Moneda principal"><select><option>COP — Peso colombiano</option></select></Field></> : <><Field label="Canal principal"><select><option>Correo y plataforma</option><option>Solo plataforma</option></select></Field><Field label="Frecuencia"><select><option>Inmediata</option><option>Resumen diario</option></select></Field></>}</div>
       <button className="primary settings-save" onClick={() => setSaved(true)}><Icon name="check"/>{saved ? 'Cambios guardados' : 'Guardar cambios'}</button>
-    </div>
+    </div>}
   </section>;
 }
 
@@ -325,19 +466,24 @@ function Drawer({ invoice, close, update }: { invoice: Invoice | null; close: ()
   if (!invoice) return null;
   return <><button className="drawer-scrim" onClick={close}/><aside className="drawer"><div className="drawer-head"><div><span className="eyebrow">DETALLE DE FACTURA</span><h2>{invoice.id}</h2></div><button className="icon-btn" onClick={close}><Icon name="close"/></button></div>
     <div className="provider-block"><span className="company-mark">{invoice.provider.slice(0,2).toUpperCase()}</span><div><strong>{invoice.provider}</strong><span>{invoice.category}</span></div><Status value={invoice.status}/></div>
-    <dl className="detail-list"><dt>Valor total</dt><dd className="big">{money(invoice.amount)}</dd><dt>Fecha de recepción</dt><dd>{invoice.received}</dd><dt>Fecha de vencimiento</dt><dd>{invoice.due}</dd><dt>Responsable</dt><dd>{invoice.owner}</dd></dl>
+    <dl className="detail-list"><dt>Valor total</dt><dd className="big">{money(invoice.amount)}</dd><dt>Fecha de recepción</dt><dd>{invoice.received}</dd><dt>Fecha de vencimiento</dt><dd>{invoice.due}</dd><dt>Responsable</dt><dd>{invoice.owner}</dd>{invoice.sourceEmail && <><dt>Correo de origen</dt><dd>{invoice.sourceEmail}</dd></>}</dl>
     <div className="timeline"><h3>Trazabilidad</h3>{['Factura recibida','Datos validados',invoice.status].map((x,i) => <div className="timeline-row" key={x}><i className={i < 2 ? 'done' : ''}><Icon name="check" size={12}/></i><span><strong>{x}</strong><small>{i === 0 ? invoice.received : i === 1 ? 'Validación automática completada' : 'Estado actual'}</small></span></div>)}</div>
     <div className="drawer-actions"><select value={invoice.status} onChange={e => update(e.target.value)}>{Object.keys(statusClass).map(s => <option key={s}>{s}</option>)}</select><button className="primary" onClick={() => update('Aprobada')}><Icon name="check"/> Aprobar factura</button></div>
   </aside></>;
 }
 
 export default function App() {
-  const [page, setPage] = useState<Page>('dashboard');
+  const [page, setPage] = useState<Page>(() => {
+    const requested = new URLSearchParams(window.location.search).get('page');
+    return requested === 'settings' || requested === 'workbook' ? requested : 'dashboard';
+  });
   const [invoices, setInvoices] = useState(invoicesSeed);
   const [menu, setMenu] = useState(false);
   const [notices, setNotices] = useState(false);
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [initialStatus, setInitialStatus] = useState('');
+  const [emailDraft, setEmailDraft] = useState<Draft | null>(null);
+  const [highlightedInvoiceId, setHighlightedInvoiceId] = useState('');
   useEffect(() => {
     fetch('/api/invoices').then(response => response.ok ? response.json() : []).then((records: any[]) => {
       const persisted = records.map(invoiceFromApi);
@@ -352,9 +498,11 @@ export default function App() {
     alerts: ['Alertas','Mantente al día con vencimientos y cambios importantes'],
     reports: ['Reportes','Analiza el comportamiento financiero de tus facturas'],
     settings: ['Configuración','Personaliza tu cuenta y las preferencias de TraceBill'],
+    workbook: ['Libro de facturas','Consulta tus facturas en una hoja dentro de TraceBill'],
   };
   const goInvoices = (status = '') => { setInitialStatus(status); setPage('invoices'); };
-  const save = (invoice: Invoice) => { setInvoices(current => [invoice, ...current.filter(item => item.id !== invoice.id)]); setPage('invoices'); setInitialStatus(''); setSelected(invoice); };
+  const save = (invoice: Invoice) => { setInvoices(current => [invoice, ...current.filter(item => item.id !== invoice.id)]); setPage('workbook'); setInitialStatus(''); setSelected(null); setHighlightedInvoiceId(invoice.id); setEmailDraft(null); };
+  const prepareEmailInvoice = (draft: Draft) => { setEmailDraft(draft); setPage('create'); };
   const updateStatus = (status: string) => {
     if (!selected) return;
     const next = {...selected, status};
@@ -366,11 +514,12 @@ export default function App() {
       {notices && <div className="notices-pop"><div className="section-head"><h2>Notificaciones</h2><button onClick={() => setNotices(false)}><Icon name="close"/></button></div><button onClick={() => {setNotices(false);setPage('alerts')}}><span className="alert-icon red"><Icon name="bell"/></span><span><strong>1 factura vencida</strong><small>Requiere atención inmediata</small></span></button><button onClick={() => {setNotices(false);setPage('alerts')}}><span className="alert-icon green"><Icon name="check"/></span><span><strong>Factura aprobada</strong><small>Sistemas Tecno S.A.</small></span></button></div>}
       <div className="content">
         {page === 'dashboard' && <Dashboard invoices={invoices} goInvoices={goInvoices} openInvoice={setSelected}/>}
-        {page === 'invoices' && <Invoices key={initialStatus} invoices={invoices} initialStatus={initialStatus} create={() => setPage('create')} openInvoice={setSelected}/>}
-        {page === 'create' && <CreateInvoice save={save} cancel={() => setPage('invoices')}/>}
+        {page === 'invoices' && <Invoices key={initialStatus} invoices={invoices} initialStatus={initialStatus} create={() => setPage('create')} openInvoice={setSelected} openWorkbook={() => setPage('workbook')}/>}
+        {page === 'create' && <CreateInvoice key={emailDraft?.sourceRef || 'manual'} initialDraft={emailDraft} save={save} cancel={() => {setPage('invoices');setEmailDraft(null)}}/>}
         {page === 'alerts' && <Alerts invoices={invoices} openInvoice={setSelected}/>}
         {page === 'reports' && <Reports invoices={invoices}/>}
-        {page === 'settings' && <Settings/>}
+        {page === 'settings' && <Settings onImportAttachment={prepareEmailInvoice}/>}
+        {page === 'workbook' && <InvoiceWorkbook invoices={invoices} initialInvoiceId={highlightedInvoiceId} onBack={() => setPage('invoices')}/>}
       </div>
     </main>
     <Drawer invoice={selected} close={() => setSelected(null)} update={updateStatus}/>
