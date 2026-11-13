@@ -171,19 +171,19 @@ export function InvoiceWorkbook({
       <div className="cloud-workbook-explainer"><strong>Conecta Google Sheets para crear tu libro.</strong><p>TraceBill lo guardará en la cuenta que autorices y mantendrá las hojas de facturas y productos/servicios al día.</p><small>Conecta primero Gmail y usa el mismo correo Google para crear el libro.</small></div>
       {!google?.configured && <p className="cloud-workbook-setup">Configura las credenciales OAuth en tu archivo local <code>.env</code>. Consulta <code>docs/spreadsheet-integrations.md</code>.</p>}
       <article className="cloud-provider-card">
-        <span className="cloud-sheet-icon" aria-hidden="true"><span className="google-g">G</span></span>
+        <span className="cloud-sheet-icon"><img src="/google-sheets-logo.svg" alt="Google Sheets" /></span>
         <div className="cloud-provider-copy"><strong>Google Sheets</strong><p>Libro privado y editable en tu Google Drive.</p>{!google?.configured && <small>Falta: {google?.missing.join(', ') || 'configuración OAuth'}</small>}</div>
         {google?.configured ? <a className="primary" href="/api/integrations/spreadsheets/google/start">Conectar Google Sheets</a> : <button className="primary" disabled>Conexión sin configurar</button>}
       </article>
     </> : <>
       <div className="cloud-workbook-toolbar">
-        <div className="cloud-provider-tabs"><span className="active"><span className="cloud-sheet-icon" aria-hidden="true"><span className="google-g">G</span></span>Google Sheets</span></div>
+        <div className="cloud-provider-tabs"><span className="active"><span className="cloud-sheet-icon"><img src="/google-sheets-logo.svg" alt="" /></span>Google Sheets</span></div>
         <div className="cloud-workbook-actions"><button className="secondary" disabled={syncing} onClick={() => sync()}>{syncing ? 'Sincronizando…' : 'Sincronizar facturas'}</button></div>
       </div>
       {google.workbookUrl && <div className="cloud-provider-view">
         <div className="cloud-provider-meta"><span><strong>{google.name}</strong><small>{google.email || 'Cuenta conectada'} · última sincronización: {formatTimestamp(google.lastSyncAt)}</small></span><button className="link" onClick={disconnect}>Desconectar</button></div>
         <div className="cloud-native-card google">
-          <span className="cloud-sheet-icon" aria-hidden="true"><span className="google-g">G</span></span>
+          <span className="cloud-sheet-icon"><img src="/google-sheets-logo.svg" alt="Google Sheets" /></span>
           <div><strong>Tu libro real está listo</strong><p>Las facturas revisadas en TraceBill se guardan en este libro de Google Sheets.</p><small>Se abre con el editor completo de Google. El libro permanece en Drive y no se descarga.</small></div>
           <a className="primary" href={google.workbookUrl} target="_blank" rel="noreferrer">Abrir en Google Sheets</a>
         </div>
