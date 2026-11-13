@@ -166,16 +166,16 @@ export function InvoiceWorkbook({
     }
   };
 
-  return <section className="connected-workbook" aria-label="Libro de facturas en Google Sheets">
+  return <section className="connected-workbook" aria-label="Registro de compras en Google Sheets">
     <div className="cloud-workbook-heading">
-      <div><span className="eyebrow">GOOGLE SHEETS</span><h2>Libro de facturas</h2><p>Un libro real de tu cuenta Google, con las herramientas nativas de Sheets.</p></div>
+      <div><span className="eyebrow">GOOGLE SHEETS</span><h2>Registro de compras</h2><p>Una hoja de Google para las facturas y comprobantes de tus proveedores.</p></div>
       <button className="secondary" onClick={onBack}>Volver a facturas</button>
     </div>
 
     {error && <p className="cloud-workbook-error" role="alert">{error}</p>}
     {notice && <p className="cloud-workbook-notice" role="status">{notice}</p>}
     {loading ? <div className="cloud-workbook-loading">Consultando Google Sheets…</div> : !status ? <section className="cloud-workbook-empty"><strong>Servidor de TraceBill no disponible</strong><p>Comprueba que la API local esté iniciada y vuelve a cargar esta sección.</p></section> : !status.available ? <section className="cloud-workbook-empty"><strong>Integraciones deshabilitadas</strong><p>Las conexiones se habilitan después de incorporar inicio de sesión y contexto de empresa.</p></section> : !google?.connected ? <>
-      <div className="cloud-workbook-explainer"><strong>Conecta Google Sheets para crear tu libro.</strong><p>TraceBill lo guardará en la cuenta que autorices y mantendrá las hojas de facturas y productos/servicios al día.</p><small>Conecta primero Gmail y usa el mismo correo Google para crear el libro.</small></div>
+      <div className="cloud-workbook-explainer"><strong>Conecta Google Sheets para crear tu registro de compras.</strong><p>TraceBill guardará un único registro: una fila por documento y sus conceptos incluidos en la misma fila.</p><small>Conecta primero Gmail y usa el mismo correo Google para crear el libro.</small></div>
       {!google?.configured && <p className="cloud-workbook-setup">Configura las credenciales OAuth en tu archivo local <code>.env</code>. Consulta <code>docs/spreadsheet-integrations.md</code>.</p>}
       <article className="cloud-provider-card">
         <span className="cloud-sheet-icon"><img src="/google-sheets-logo.svg" alt="Google Sheets" /></span>
@@ -191,7 +191,7 @@ export function InvoiceWorkbook({
         <div className="cloud-provider-meta"><span><strong>{google.name}</strong><small>{google.email || 'Cuenta conectada'} · última sincronización: {formatTimestamp(google.lastSyncAt)}</small></span><button className="link" onClick={disconnect}>Desconectar</button></div>
         <div className="cloud-native-card google">
           <span className="cloud-sheet-icon"><img src="/google-sheets-logo.svg" alt="Google Sheets" /></span>
-          <div><strong>Tu libro real está listo</strong><p>Las facturas revisadas en TraceBill se guardan en este libro de Google Sheets.</p><small>Se abre con el editor completo de Google. El libro permanece en Drive y no se descarga.</small></div>
+          <div><strong>Tu registro está listo</strong><p>Una fila por factura, con el total, el pago y los conceptos de compra en la misma hoja.</p><small>Se abre con el editor completo de Google. El libro permanece en Drive y no se descarga.</small></div>
           <a className="primary" href={google.workbookUrl} target="_blank" rel="noreferrer">Abrir en Google Sheets</a>
         </div>
         {google.lastError && <p className="cloud-workbook-error" role="alert">Último error de sincronización: {google.lastError}</p>}
