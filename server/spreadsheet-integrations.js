@@ -1,18 +1,16 @@
 import crypto from 'node:crypto';
 import express from 'express';
+import { getGoogleMailConnection } from './database.js';
 import {
   consumeSpreadsheetOAuthState,
   deleteSpreadsheetConnection,
   getSpreadsheetConnection,
-  listSpreadsheetConnections,
   saveSpreadsheetConnection,
   saveSpreadsheetOAuthState,
   updateSpreadsheetSync,
 } from './spreadsheet-store.js';
-import { createInvoiceWorkbookTemplate } from './xlsx-template.js';
 
 const GOOGLE = 'google';
-const MICROSOFT = 'microsoft';
 const invoiceHeaders = [
   'TraceBill ID', 'N° factura', 'Proveedor', 'NIT / RUT', 'CUFE', 'Emisión', 'Vencimiento',
   'Subtotal', 'Impuestos', 'Total', 'Moneda', 'Categoría', 'Responsable', 'Estado', 'Origen',
@@ -30,9 +28,8 @@ function appUrl() {
   return (process.env.TRACEBILL_APP_URL || 'http://localhost:5173').replace(/\/$/, '');
 }
 
-function redirectUri(provider) {
-  const setting = provider === GOOGLE ? process.env.GOOGLE_SHEETS_REDIRECT_URI : process.env.MICROSOFT_EXCEL_REDIRECT_URI;
-  return setting || `${appUrl()}/api/integrations/spreadsheets/${provider}/callback`;
+function redirectUri() {
+  return process.env.GOOGLE_SHEETS_REDIRECT_URI || `${appUrl()}/api/integrations/spreadsheets/google/callback`;
 }
 
 function encryptionKey() {
@@ -51,7 +48,7 @@ function encrypt(value) {
 
 function decrypt(value) {
   const [ivPart, tagPart, dataPart] = String(value || '').split('.');
-  if (!ivPart || !tagPart || !dataPart) throw new Error('El token de la hoja conectada no tiene un formato válido.');
+  if (!ivPart || !tagPart || !dataPart) throw new Error('El token de Google Sheets no tiene un formato válido.');
   const decipher = crypto.createDecipheriv('aes-256-gcm', encryptionKey(), Buffer.from(ivPart, 'base64url'));
   decipher.setAuthTag(Buffer.from(tagPart, 'base64url'));
   return Buffer.concat([
@@ -60,20 +57,15 @@ function decrypt(value) {
   ]).toString('utf8');
 }
 
-function providerMissing(provider) {
+function missingConfiguration() {
   const missing = [];
   if (!process.env.SPREADSHEET_TOKEN_ENCRYPTION_KEY && !process.env.GOOGLE_TOKEN_ENCRYPTION_KEY) {
-    missing.push('SPREADSHEET_TOKEN_ENCRYPTION_KEY');
+    missing.push('GOOGLE_TOKEN_ENCRYPTION_KEY');
   } else {
     try { encryptionKey(); } catch (error) { missing.push(error.message); }
   }
-  if (provider === GOOGLE) {
-    if (!process.env.GOOGLE_OAUTH_CLIENT_ID) missing.push('GOOGLE_OAUTH_CLIENT_ID');
-    if (!process.env.GOOGLE_OAUTH_CLIENT_SECRET) missing.push('GOOGLE_OAUTH_CLIENT_SECRET');
-  } else {
-    if (!process.env.MICROSOFT_OAUTH_CLIENT_ID) missing.push('MICROSOFT_OAUTH_CLIENT_ID');
-    if (!process.env.MICROSOFT_OAUTH_CLIENT_SECRET) missing.push('MICROSOFT_OAUTH_CLIENT_SECRET');
-  }
+  if (!process.env.GOOGLE_OAUTH_CLIENT_ID) missing.push('GOOGLE_OAUTH_CLIENT_ID');
+  if (!process.env.GOOGLE_OAUTH_CLIENT_SECRET) missing.push('GOOGLE_OAUTH_CLIENT_SECRET');
   return missing;
 }
 
@@ -122,7 +114,7 @@ function itemRows(invoice) {
 }
 
 function errorMessage(payload, response) {
-  return payload?.error?.message || payload?.error_description || payload?.message || `El proveedor respondió con estado ${response.status}.`;
+  return payload?.error?.message || payload?.error_description || payload?.message || `Google respondió con estado ${response.status}.`;
 }
 
 async function requestJson(url, options = {}) {
@@ -147,19 +139,6 @@ async function googleRequest(accessToken, url, method = 'GET', body) {
   });
 }
 
-async function microsoftRequest(accessToken, pathOrUrl, method = 'GET', body, extraHeaders = {}) {
-  const url = pathOrUrl.startsWith('https://') ? pathOrUrl : `https://graph.microsoft.com/v1.0${pathOrUrl}`;
-  return requestJson(url, {
-    method,
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      ...extraHeaders,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-}
-
 async function googleAccessToken(connection) {
   const refreshToken = decrypt(connection.encryptedRefreshToken);
   const response = await requestJson('https://oauth2.googleapis.com/token', {
@@ -173,27 +152,6 @@ async function googleAccessToken(connection) {
     }),
   });
   if (!response.access_token) throw new Error('Google no entregó un token de acceso para la hoja.');
-  return response.access_token;
-}
-
-function microsoftTenant() {
-  return process.env.MICROSOFT_TENANT_ID || 'organizations';
-}
-
-async function microsoftAccessToken(connection) {
-  const refreshToken = decrypt(connection.encryptedRefreshToken);
-  const response = await requestJson(`https://login.microsoftonline.com/${encodeURIComponent(microsoftTenant())}/oauth2/v2.0/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: process.env.MICROSOFT_OAUTH_CLIENT_ID,
-      client_secret: process.env.MICROSOFT_OAUTH_CLIENT_SECRET,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-      scope: 'offline_access User.Read Files.ReadWrite',
-    }),
-  });
-  if (!response.access_token) throw new Error('Microsoft no entregó un token de acceso para el libro.');
   return response.access_token;
 }
 
@@ -252,19 +210,14 @@ async function googleSyncRows(accessToken, connection, sheetName, width, rows) {
   const appends = [];
   for (const row of rows) {
     const rowNumber = existingRows.get(String(row[0]));
-    if (rowNumber) {
-      updates.push({ range: `'${sheetName}'!A${rowNumber}:${lastColumn}${rowNumber}`, values: [row] });
-    } else {
-      appends.push(row);
-    }
+    if (rowNumber) updates.push({ range: `'${sheetName}'!A${rowNumber}:${lastColumn}${rowNumber}`, values: [row] });
+    else appends.push(row);
   }
   if (updates.length) {
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(connection.workbookId)}/values:batchUpdate`;
     await googleRequest(accessToken, url, 'POST', { valueInputOption: 'RAW', data: updates });
   }
-  if (appends.length) {
-    await googleAppendValues(accessToken, connection.workbookId, `'${sheetName}'!A:${lastColumn}`, appends);
-  }
+  if (appends.length) await googleAppendValues(accessToken, connection.workbookId, `'${sheetName}'!A:${lastColumn}`, appends);
 }
 
 async function createGoogleWorkbook(accessToken, invoices) {
@@ -294,81 +247,6 @@ async function createGoogleWorkbook(accessToken, invoices) {
   return { workbookId: created.spreadsheetId, workbookUrl: created.spreadsheetUrl, workbookMetadata: {} };
 }
 
-function crcTemplateRows(invoiceHeadersForXlsx, itemHeadersForXlsx) {
-  return createInvoiceWorkbookTemplate(invoiceHeadersForXlsx, itemHeadersForXlsx);
-}
-
-async function graphAddRows(accessToken, fileId, tableId, rows) {
-  if (!rows.length) return;
-  await microsoftRequest(accessToken, `/me/drive/items/${encodeURIComponent(fileId)}/workbook/tables/${encodeURIComponent(tableId)}/rows/add`, 'POST', {
-    values: jsonValues(rows),
-  });
-}
-
-async function graphCreateTable(accessToken, fileId, address) {
-  const result = await microsoftRequest(accessToken, `/me/drive/items/${encodeURIComponent(fileId)}/workbook/tables/add`, 'POST', {
-    address,
-    hasHeaders: true,
-  });
-  if (!result.id) throw new Error(`Excel no devolvió el identificador de la tabla ${address}.`);
-  return result.id;
-}
-
-async function createMicrosoftWorkbook(accessToken, invoices) {
-  const buffer = crcTemplateRows(invoiceHeaders, itemHeaders);
-  const filename = `TraceBill-Facturas-${Date.now()}.xlsx`;
-  const uploadUrl = `https://graph.microsoft.com/v1.0/me/drive/root:/${encodeURIComponent(filename)}:/content`;
-  const uploaded = await requestJson(uploadUrl, {
-    method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    },
-    body: buffer,
-  });
-  if (!uploaded.id || !uploaded.webUrl) throw new Error('OneDrive no devolvió los datos del libro creado.');
-  const fileId = uploaded.id;
-  const invoiceTableId = await graphCreateTable(accessToken, fileId, 'Facturas!A1:O1');
-  const itemsTableId = await graphCreateTable(accessToken, fileId, "'Productos y servicios'!A1:K1");
-  const invoiceValues = invoices.map(invoiceRow);
-  const itemValues = invoices.flatMap(itemRows);
-  await graphAddRows(accessToken, fileId, invoiceTableId, invoiceValues);
-  await graphAddRows(accessToken, fileId, itemsTableId, itemValues);
-  return {
-    workbookId: fileId,
-    workbookUrl: uploaded.webUrl,
-    workbookMetadata: { invoiceTableId, itemsTableId },
-  };
-}
-
-async function graphRows(accessToken, fileId, tableId) {
-  let url = `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(fileId)}/workbook/tables/${encodeURIComponent(tableId)}/rows?$select=index,values`;
-  const rows = [];
-  while (url) {
-    const response = await microsoftRequest(accessToken, url);
-    rows.push(...(response.value || []));
-    url = response['@odata.nextLink'] || '';
-  }
-  return rows;
-}
-
-async function graphSyncRows(accessToken, connection, tableId, rows) {
-  if (!rows.length) return;
-  const existingRows = await graphRows(accessToken, connection.workbookId, tableId);
-  const rowIndex = new Map(existingRows.map(row => [String(row.values?.[0]), row.index]));
-  const additions = [];
-  for (const row of rows) {
-    const existingIndex = rowIndex.get(String(row[0]));
-    if (existingIndex == null) {
-      additions.push(row);
-    } else {
-      const table = `/me/drive/items/${encodeURIComponent(connection.workbookId)}/workbook/tables/${encodeURIComponent(tableId)}`;
-      await microsoftRequest(accessToken, `${table}/rows/${existingIndex}`, 'PATCH', { values: [row] });
-    }
-  }
-  await graphAddRows(accessToken, connection.workbookId, tableId, additions);
-}
-
 async function syncGoogleInvoices(accessToken, connection, invoices) {
   const rows = jsonValues(invoices.map(invoiceRow));
   const details = jsonValues(invoices.flatMap(itemRows));
@@ -376,23 +254,19 @@ async function syncGoogleInvoices(accessToken, connection, invoices) {
   await googleSyncRows(accessToken, connection, 'Productos y servicios', itemHeaders.length, details);
 }
 
-async function syncMicrosoftInvoices(accessToken, connection, invoices) {
-  const { invoiceTableId, itemsTableId } = connection.workbookMetadata;
-  if (!invoiceTableId || !itemsTableId) throw new Error('No se encontraron las tablas de TraceBill en el libro de Excel.');
-  await graphSyncRows(accessToken, connection, invoiceTableId, jsonValues(invoices.map(invoiceRow)));
-  await graphSyncRows(accessToken, connection, itemsTableId, jsonValues(invoices.flatMap(itemRows)));
-}
-
 function stateHash(state) {
   return crypto.createHash('sha256').update(state).digest('hex');
 }
 
-function providerStatus(provider, connection) {
-  const missing = providerMissing(provider);
-  const displayName = provider === GOOGLE ? 'Google Sheets' : 'Microsoft Excel';
+function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+function providerStatus(connection) {
+  const missing = missingConfiguration();
   return {
-    id: provider,
-    name: displayName,
+    id: GOOGLE,
+    name: 'Google Sheets',
     configured: missing.length === 0,
     missing,
     connected: Boolean(connection),
@@ -411,86 +285,52 @@ function integrationUnavailable(response) {
   return true;
 }
 
-async function syncConnection(connection, invoices) {
-  const token = connection.provider === GOOGLE
-    ? await googleAccessToken(connection)
-    : await microsoftAccessToken(connection);
-  if (connection.provider === GOOGLE) await syncGoogleInvoices(token, connection, invoices);
-  else await syncMicrosoftInvoices(token, connection, invoices);
-}
-
-async function callbackForProvider(provider, request, response, listInvoices) {
+async function callbackForGoogle(request, response, listInvoices) {
   const state = String(request.query.state || '');
   const pending = state ? consumeSpreadsheetOAuthState(stateHash(state)) : null;
-  if (!pending || pending.provider !== provider) {
-    return response.redirect(`${appUrl()}/?page=workbook&spreadsheet=invalid_state`);
-  }
-  if (request.query.error) {
-    return response.redirect(`${appUrl()}/?page=workbook&spreadsheet=denied&provider=${provider}`);
-  }
-  if (!request.query.code) {
-    return response.redirect(`${appUrl()}/?page=workbook&spreadsheet=oauth_failed&provider=${provider}`);
-  }
+  if (!pending || pending.provider !== GOOGLE) return response.redirect(`${appUrl()}/?page=workbook&spreadsheet=invalid_state`);
+  if (request.query.error) return response.redirect(`${appUrl()}/?page=workbook&spreadsheet=denied`);
+  if (!request.query.code) return response.redirect(`${appUrl()}/?page=workbook&spreadsheet=oauth_failed`);
 
   try {
-    const existing = getSpreadsheetConnection(pending.organizationId, provider);
-    const redirect = redirectUri(provider);
-    const tokenUrl = provider === GOOGLE
-      ? 'https://oauth2.googleapis.com/token'
-      : `https://login.microsoftonline.com/${encodeURIComponent(microsoftTenant())}/oauth2/v2.0/token`;
-    const form = provider === GOOGLE
-      ? new URLSearchParams({
+    const organization = pending.organizationId;
+    const existing = getSpreadsheetConnection(organization, GOOGLE);
+    const mailbox = getGoogleMailConnection(organization);
+    const tokens = await requestJson('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
         client_id: process.env.GOOGLE_OAUTH_CLIENT_ID,
         client_secret: process.env.GOOGLE_OAUTH_CLIENT_SECRET,
         code: String(request.query.code),
-        redirect_uri: redirect,
+        redirect_uri: redirectUri(),
         grant_type: 'authorization_code',
-      })
-      : new URLSearchParams({
-        client_id: process.env.MICROSOFT_OAUTH_CLIENT_ID,
-        client_secret: process.env.MICROSOFT_OAUTH_CLIENT_SECRET,
-        code: String(request.query.code),
-        redirect_uri: redirect,
-        grant_type: 'authorization_code',
-        scope: 'offline_access User.Read Files.ReadWrite',
-      });
-    const tokens = await requestJson(tokenUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: form,
+      }),
     });
-    const refreshToken = tokens.refresh_token || (existing ? decrypt(existing.encryptedRefreshToken) : '');
-    if (!refreshToken) throw new Error('El proveedor no entregó acceso persistente. Revoca el acceso de TraceBill y vuelve a conectar.');
-    const accessToken = tokens.access_token;
-    if (!accessToken) throw new Error('El proveedor no entregó un token de acceso.');
-
-    let email = existing?.email || null;
-    if (provider === GOOGLE) {
-      const profile = await googleRequest(accessToken, 'https://www.googleapis.com/oauth2/v2/userinfo');
-      email = profile.email || email;
-    } else {
-      const profile = await microsoftRequest(accessToken, '/me?$select=displayName,mail,userPrincipalName');
-      email = profile.mail || profile.userPrincipalName || email;
+    if (!tokens.access_token) throw new Error('Google no entregó un token de acceso.');
+    const profile = await googleRequest(tokens.access_token, 'https://www.googleapis.com/oauth2/v2/userinfo');
+    const email = profile.email || existing?.email || null;
+    if (mailbox?.email && normalizeEmail(mailbox.email) !== normalizeEmail(email)) {
+      return response.redirect(`${appUrl()}/?page=workbook&spreadsheet=account_mismatch`);
     }
 
-    const workbook = existing
+    const refreshToken = tokens.refresh_token || (existing ? decrypt(existing.encryptedRefreshToken) : '');
+    if (!refreshToken) throw new Error('Google no entregó acceso persistente. Revoca el acceso de TraceBill y vuelve a conectar.');
+    const sameConnectedAccount = existing && normalizeEmail(existing.email) === normalizeEmail(email);
+    const workbook = sameConnectedAccount
       ? { workbookId: existing.workbookId, workbookUrl: existing.workbookUrl, workbookMetadata: existing.workbookMetadata }
-      : provider === GOOGLE
-        ? await createGoogleWorkbook(accessToken, listInvoices())
-        : await createMicrosoftWorkbook(accessToken, listInvoices());
-    const connection = {
-      organizationId: pending.organizationId,
-      provider,
+      : await createGoogleWorkbook(tokens.access_token, listInvoices());
+    saveSpreadsheetConnection({
+      organizationId: organization,
+      provider: GOOGLE,
       email,
       encryptedRefreshToken: encrypt(refreshToken),
       ...workbook,
-    };
-    saveSpreadsheetConnection(connection);
-    return response.redirect(`${appUrl()}/?page=workbook&spreadsheet=connected&provider=${provider}`);
+    });
+    return response.redirect(`${appUrl()}/?page=workbook&spreadsheet=connected`);
   } catch (error) {
-    const outcome = provider === GOOGLE ? 'google_failed' : 'microsoft_failed';
-    console.error(`Spreadsheet connection for ${provider} failed:`, error.message);
-    return response.redirect(`${appUrl()}/?page=workbook&spreadsheet=${outcome}`);
+    console.error('Google Sheets connection failed:', error.message);
+    return response.redirect(`${appUrl()}/?page=workbook&spreadsheet=google_failed`);
   }
 }
 
@@ -499,51 +339,39 @@ export function createSpreadsheetIntegrationsRouter({ listInvoices }) {
 
   router.get('/status', (request, response) => {
     if (integrationUnavailable(response)) return;
-    const organization = organizationId();
-    response.json({
-      available: true,
-      providers: {
-        [GOOGLE]: providerStatus(GOOGLE, getSpreadsheetConnection(organization, GOOGLE)),
-        [MICROSOFT]: providerStatus(MICROSOFT, getSpreadsheetConnection(organization, MICROSOFT)),
-      },
-    });
+    const connection = getSpreadsheetConnection(organizationId(), GOOGLE);
+    response.json({ available: true, providers: { [GOOGLE]: providerStatus(connection) } });
   });
 
-  for (const provider of [GOOGLE, MICROSOFT]) {
-    router.get(`/${provider}/start`, (request, response) => {
-      if (integrationUnavailable(response)) return;
-      const missing = providerMissing(provider);
-      if (missing.length) return response.status(503).json({ error: `Falta configurar: ${missing.join(', ')}.` });
-      const state = crypto.randomBytes(32).toString('base64url');
-      saveSpreadsheetOAuthState(stateHash(state), organizationId(), provider, Date.now() + 10 * 60 * 1000);
-      const authorization = provider === GOOGLE
-        ? new URL('https://accounts.google.com/o/oauth2/v2/auth')
-        : new URL(`https://login.microsoftonline.com/${encodeURIComponent(microsoftTenant())}/oauth2/v2.0/authorize`);
-      authorization.search = new URLSearchParams(provider === GOOGLE ? {
-        client_id: process.env.GOOGLE_OAUTH_CLIENT_ID,
-        redirect_uri: redirectUri(provider),
-        response_type: 'code',
-        scope: 'openid email https://www.googleapis.com/auth/drive.file',
-        access_type: 'offline',
-        prompt: 'consent',
-        include_granted_scopes: 'true',
-        state,
-      } : {
-        client_id: process.env.MICROSOFT_OAUTH_CLIENT_ID,
-        redirect_uri: redirectUri(provider),
-        response_type: 'code',
-        response_mode: 'query',
-        scope: 'offline_access User.Read Files.ReadWrite',
-        state,
-      }).toString();
-      response.redirect(authorization.toString());
-    });
-    router.get(`/${provider}/callback`, (request, response) => callbackForProvider(provider, request, response, listInvoices));
-  }
+  router.get('/google/start', (request, response) => {
+    if (integrationUnavailable(response)) return;
+    const missing = missingConfiguration();
+    if (missing.length) return response.status(503).json({ error: `Falta configurar: ${missing.join(', ')}.` });
+    const state = crypto.randomBytes(32).toString('base64url');
+    const organization = organizationId();
+    saveSpreadsheetOAuthState(stateHash(state), organization, GOOGLE, Date.now() + 10 * 60 * 1000);
+    const authorization = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    const mailbox = getGoogleMailConnection(organization);
+    authorization.search = new URLSearchParams({
+      client_id: process.env.GOOGLE_OAUTH_CLIENT_ID,
+      redirect_uri: redirectUri(),
+      response_type: 'code',
+      scope: 'openid email https://www.googleapis.com/auth/drive.file',
+      access_type: 'offline',
+      prompt: 'consent',
+      include_granted_scopes: 'true',
+      ...(mailbox?.email ? { login_hint: mailbox.email } : {}),
+      state,
+    }).toString();
+    response.redirect(authorization.toString());
+  });
+
+  router.get('/google/callback', (request, response) => callbackForGoogle(request, response, listInvoices));
 
   router.post('/sync', async (request, response) => {
     if (integrationUnavailable(response)) return;
-    const connections = listSpreadsheetConnections(organizationId());
+    const connection = getSpreadsheetConnection(organizationId(), GOOGLE);
+    if (!connection) return response.status(409).json({ error: 'Conecta primero Google Sheets.' });
     const allInvoices = listInvoices();
     const invoiceNumbers = Array.isArray(request.body?.invoiceNumbers)
       ? new Set(request.body.invoiceNumbers.map(value => String(value)))
@@ -551,25 +379,20 @@ export function createSpreadsheetIntegrationsRouter({ listInvoices }) {
     const invoices = invoiceNumbers
       ? allInvoices.filter(invoice => invoiceNumbers.has(String(invoice.invoiceNumber)))
       : allInvoices;
-    const results = [];
-    for (const connection of connections) {
-      try {
-        await syncConnection(connection, invoices);
-        updateSpreadsheetSync(connection.organizationId, connection.provider);
-        results.push({ provider: connection.provider, ok: true, invoices: invoices.length });
-      } catch (error) {
-        updateSpreadsheetSync(connection.organizationId, connection.provider, error.message);
-        results.push({ provider: connection.provider, ok: false, error: error.message });
-      }
+    try {
+      const token = await googleAccessToken(connection);
+      await syncGoogleInvoices(token, connection, invoices);
+      updateSpreadsheetSync(connection.organizationId, GOOGLE);
+      response.json({ results: [{ provider: GOOGLE, ok: true, invoices: invoices.length }] });
+    } catch (error) {
+      updateSpreadsheetSync(connection.organizationId, GOOGLE, error.message);
+      response.json({ results: [{ provider: GOOGLE, ok: false, error: error.message }] });
     }
-    response.json({ results });
   });
 
-  router.delete('/:provider', (request, response) => {
+  router.delete('/google', (request, response) => {
     if (integrationUnavailable(response)) return;
-    const provider = String(request.params.provider || '');
-    if (![GOOGLE, MICROSOFT].includes(provider)) return response.status(404).json({ error: 'Proveedor de hoja no reconocido.' });
-    deleteSpreadsheetConnection(organizationId(), provider);
+    deleteSpreadsheetConnection(organizationId(), GOOGLE);
     response.status(204).end();
   });
 
