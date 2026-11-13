@@ -259,9 +259,9 @@ async function syncGoogleInvoices(accessToken, connection, invoices, allInvoices
       properties: {
         sheetId: sheet.properties.sheetId,
         title: sheet.properties.title === 'Productos y servicios' ? 'Detalle anterior (oculto)' : 'Registro anterior (oculto)',
-        hiddenByUser: true,
+        hidden: true,
       },
-      fields: 'title,hiddenByUser',
+      fields: 'title,hidden',
     } })),
   });
   await googleRequest(accessToken, `${workbookUrl}:batchUpdate`, 'POST', { requests: tableFormatRequests(ledger.properties.sheetId, invoiceHeaders.length).filter(request => !request.setBasicFilter) });
