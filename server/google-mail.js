@@ -15,7 +15,8 @@ import {
   uploadDir,
 } from './database.js';
 import { getSpreadsheetConnection } from './spreadsheet-store.js';
-import { extractInvoice } from './extractor.js';
+import { extractInvoice, PdfPasswordRequiredError } from './extractor.js';
+import { listInvoiceFilesInZip, readInvoiceFileFromZip } from './zip-attachments.js';
 
 const GMAIL_READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
@@ -129,12 +130,12 @@ function collectAttachments(part, result = []) {
   if (!part) return result;
   const filename = path.basename(part.filename || '');
   const extension = path.extname(filename).toLowerCase();
-  if (filename && ['.pdf', '.xml'].includes(extension) && (part.body?.attachmentId || part.body?.data)) {
+  if (filename && ['.pdf', '.xml', '.zip'].includes(extension) && (part.body?.attachmentId || part.body?.data)) {
     result.push({
       id: part.body.attachmentId || `part:${part.partId}`,
       partId: part.partId,
       name: filename,
-      mimeType: part.mimeType || (extension === '.pdf' ? 'application/pdf' : 'application/xml'),
+      mimeType: part.mimeType || (extension === '.pdf' ? 'application/pdf' : extension === '.zip' ? 'application/zip' : 'application/xml'),
       size: Number(part.body.size || 0),
     });
   }
@@ -272,39 +273,67 @@ export function createGoogleMailRouter() {
     const connection = getGoogleMailConnection(organization);
     if (!connection) return response.status(409).json({ error: 'Conecta primero una cuenta de Google.' });
     const cachedMessage = listGoogleMailMessages(organization).find((item) => item.id === request.params.messageId);
-    const attachment = cachedMessage?.attachments.find((item) => item.id === request.params.attachmentId);
-    if (!cachedMessage || !attachment) return response.status(404).json({ error: 'No se encontró ese adjunto sincronizado.' });
-    if (attachment.size > MAX_ATTACHMENT_SIZE) return response.status(413).json({ error: 'El adjunto supera el límite de 10 MB.' });
+    const cachedAttachment = cachedMessage?.attachments.find((item) => item.id === request.params.attachmentId);
+    if (!cachedMessage || !cachedAttachment) return response.status(404).json({ error: 'No se encontró ese adjunto sincronizado.' });
+    if (cachedAttachment.size > MAX_ATTACHMENT_SIZE) return response.status(413).json({ error: 'El adjunto supera el límite de 10 MB.' });
 
     try {
       const accessToken = await refreshAccessToken(connection);
       const result = await gmailRequest(accessToken, `messages/${encodeURIComponent(cachedMessage.id)}?format=full`);
+      const currentAttachments = collectAttachments(result.payload);
+      const attachment = currentAttachments.find((item) => item.id === cachedAttachment.id)
+        || currentAttachments.find((item) => item.name === cachedAttachment.name && item.size === cachedAttachment.size);
+      if (!attachment) return response.status(404).json({ error: 'El adjunto ya no aparece en este correo de Gmail. Sincroniza de nuevo y prueba otra vez.' });
       const part = collectParts(result.payload).find((candidate) => candidate.body?.attachmentId === attachment.id || (!candidate.body?.attachmentId && `part:${candidate.partId}` === attachment.id));
-      if (!part) return response.status(404).json({ error: 'El adjunto ya no está disponible en Gmail.' });
+      if (!part) return response.status(404).json({ error: 'Gmail ya no devolvió el contenido de este adjunto. Sincroniza de nuevo y prueba otra vez.' });
       let encoded = part.body?.data;
       if (!encoded) {
+        if (attachment.id.startsWith('part:')) return response.status(404).json({ error: 'Gmail no entregó el contenido de este adjunto. Sincroniza de nuevo y prueba otra vez.' });
         const downloaded = await gmailRequest(accessToken, `messages/${encodeURIComponent(cachedMessage.id)}/attachments/${encodeURIComponent(attachment.id)}`);
         encoded = downloaded.data;
       }
-      const buffer = decodeBase64Url(encoded || '');
-      if (!buffer.length) return response.status(422).json({ error: 'El adjunto llegó vacío.' });
-      if (buffer.length > MAX_ATTACHMENT_SIZE) return response.status(413).json({ error: 'El adjunto supera el límite de 10 MB.' });
-      const file = { originalname: attachment.name, mimetype: attachment.mimeType, size: buffer.length, buffer };
-      const extraction = await extractInvoice(file, dataDir);
+      const attachmentBuffer = decodeBase64Url(encoded || '');
+      if (!attachmentBuffer.length) return response.status(422).json({ error: 'El adjunto llegó vacío.' });
+      if (attachmentBuffer.length > MAX_ATTACHMENT_SIZE) return response.status(413).json({ error: 'El adjunto supera el límite de 10 MB.' });
+
+      const isZip = path.extname(attachment.name).toLowerCase() === '.zip';
+      let document = { name: attachment.name, extension: path.extname(attachment.name).toLowerCase(), buffer: attachmentBuffer };
+      let sourceAttachmentId = attachment.id;
+      if (isZip) {
+        const entries = listInvoiceFilesInZip(attachmentBuffer);
+        if (!entries.length) return response.status(422).json({ error: 'El ZIP no contiene archivos PDF o XML de factura.' });
+        if (request.body?.entryIndex == null) return response.json({ requiresSelection: true, entries });
+        const entryIndex = Number(request.body.entryIndex);
+        if (!Number.isInteger(entryIndex)) return response.status(400).json({ error: 'Selecciona un archivo válido dentro del ZIP.' });
+        document = readInvoiceFileFromZip(attachmentBuffer, entryIndex);
+        sourceAttachmentId = `${attachment.id}:zip:${entryIndex}`;
+      }
+
+      const file = {
+        originalname: document.name,
+        mimetype: document.extension === '.pdf' ? 'application/pdf' : 'application/xml',
+        size: document.buffer.length,
+        buffer: document.buffer,
+      };
+      const password = typeof request.body?.password === 'string' ? request.body.password : '';
+      const extraction = await extractInvoice(file, dataDir, { password });
       const sourceRef = crypto.randomUUID();
-      const extension = path.extname(attachment.name).toLowerCase();
-      await fs.writeFile(path.join(uploadDir, `${sourceRef}${extension}`), buffer, { flag: 'wx' });
+      const extension = document.extension;
+      await fs.writeFile(path.join(uploadDir, `${sourceRef}${extension}`), document.buffer, { flag: 'wx' });
       response.json({
         ...extraction,
         sourceRef,
-        originalFileName: attachment.name,
-        fileSize: buffer.length,
+        originalFileName: document.name,
+        fileSize: document.buffer.length,
         sourceEmail: cachedMessage.sender,
         sourceSubject: cachedMessage.subject,
         sourceMessageId: cachedMessage.id,
-        sourceAttachmentId: attachment.id,
+        sourceAttachmentId,
       });
     } catch (error) {
+      if (error instanceof PdfPasswordRequiredError) {
+        return response.status(422).json({ error: error.message, requiresPassword: true, incorrectPassword: error.incorrect });
+      }
       console.error('Gmail attachment extraction failed:', error.message);
       response.status(422).json({ error: error.message || 'No se pudo extraer la factura del adjunto.' });
     }
@@ -345,7 +374,7 @@ function collectParts(part, result = []) {
 async function syncOrganizationMailbox(organization, connection = getGoogleMailConnection(organization)) {
   if (!connection) return { messages: [], checked: 0, found: 0 };
   const accessToken = await refreshAccessToken(connection);
-  const query = encodeURIComponent('in:inbox newer_than:90d has:attachment {filename:pdf filename:xml}');
+  const query = encodeURIComponent('in:inbox newer_than:90d has:attachment {filename:pdf filename:xml filename:zip}');
   const page = await gmailRequest(accessToken, `messages?q=${query}&maxResults=50`);
   let found = 0;
   for (const listed of page.messages || []) {
