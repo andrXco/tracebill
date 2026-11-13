@@ -30,6 +30,10 @@ database.exec(`
     category TEXT NOT NULL DEFAULT 'Servicios',
     status TEXT NOT NULL DEFAULT 'Pendiente',
     source_type TEXT,
+    source_email TEXT,
+    source_subject TEXT,
+    source_message_id TEXT,
+    source_attachment_id TEXT,
     original_file_name TEXT,
     stored_file_name TEXT,
     field_states TEXT NOT NULL DEFAULT '{}',
@@ -56,7 +60,38 @@ database.exec(`
     subtotal REAL,
     taxes TEXT NOT NULL DEFAULT '[]'
   );
+  CREATE TABLE IF NOT EXISTS google_mail_connections (
+    organization_id TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    encrypted_refresh_token TEXT NOT NULL,
+    connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS google_oauth_states (
+    state_hash TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS google_mail_messages (
+    organization_id TEXT NOT NULL,
+    gmail_message_id TEXT NOT NULL,
+    thread_id TEXT,
+    sender TEXT,
+    subject TEXT,
+    received_at TEXT,
+    snippet TEXT,
+    attachments_json TEXT NOT NULL DEFAULT '[]',
+    synced_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (organization_id, gmail_message_id)
+  );
 `);
+
+const invoiceColumns = new Set(database.pragma('table_info(invoices)').map((column) => column.name));
+for (const column of ['source_email', 'source_subject', 'source_message_id', 'source_attachment_id']) {
+  if (!invoiceColumns.has(column)) database.exec(`ALTER TABLE invoices ADD COLUMN ${column} TEXT`);
+}
+database.exec(`CREATE UNIQUE INDEX IF NOT EXISTS invoices_unique_gmail_attachment
+  ON invoices(source_message_id, source_attachment_id)
+  WHERE source_message_id IS NOT NULL AND source_attachment_id IS NOT NULL`);
 
 function nested(sql, invoiceId, rows) {
   const insert = database.prepare(sql);
@@ -81,6 +116,10 @@ function deserialize(row) {
     category: row.category,
     status: row.status,
     sourceType: row.source_type,
+    sourceEmail: row.source_email,
+    sourceSubject: row.source_subject,
+    sourceMessageId: row.source_message_id,
+    sourceAttachmentId: row.source_attachment_id,
     originalFileName: row.original_file_name,
     storedFileName: row.stored_file_name,
     fieldStates: JSON.parse(row.field_states || '{}'),
@@ -100,10 +139,12 @@ export function saveInvoice(payload) {
     database.prepare(`INSERT INTO invoices (
       id, invoice_number, supplier_name, supplier_nit, cufe, issue_date, due_date, currency,
       subtotal, tax_total, total, description, owner, category, status, source_type,
+      source_email, source_subject, source_message_id, source_attachment_id,
       original_file_name, stored_file_name, field_states
     ) VALUES (
       @id, @invoiceNumber, @supplierName, @supplierNit, @cufe, @issueDate, @dueDate, @currency,
       @subtotal, @taxTotal, @total, @description, @owner, @category, @status, @sourceType,
+      @sourceEmail, @sourceSubject, @sourceMessageId, @sourceAttachmentId,
       @originalFileName, @storedFileName, @fieldStates
     )`).run({
       id,
@@ -122,6 +163,10 @@ export function saveInvoice(payload) {
       category: payload.category || 'Servicios',
       status: payload.status || 'Pendiente',
       sourceType: payload.sourceType || null,
+      sourceEmail: payload.sourceEmail || null,
+      sourceSubject: payload.sourceSubject || null,
+      sourceMessageId: payload.sourceMessageId || null,
+      sourceAttachmentId: payload.sourceAttachmentId || null,
       originalFileName: payload.originalFileName || null,
       storedFileName: payload.storedFileName || null,
       fieldStates: JSON.stringify(payload.fieldStates || {}),
@@ -138,4 +183,72 @@ export function saveInvoice(payload) {
 export function getInvoice(id) {
   const row = database.prepare('SELECT * FROM invoices WHERE id = ?').get(id);
   return row ? deserialize(row) : null;
+}
+
+export function saveGoogleOAuthState(stateHash, organizationId, expiresAt) {
+  database.transaction(() => {
+    database.prepare('DELETE FROM google_oauth_states WHERE expires_at < ?').run(Date.now());
+    database.prepare('INSERT INTO google_oauth_states (state_hash, organization_id, expires_at) VALUES (?, ?, ?)')
+      .run(stateHash, organizationId, expiresAt);
+  })();
+}
+
+export function consumeGoogleOAuthState(stateHash) {
+  return database.transaction(() => {
+    const row = database.prepare('SELECT organization_id, expires_at FROM google_oauth_states WHERE state_hash = ?').get(stateHash);
+    database.prepare('DELETE FROM google_oauth_states WHERE state_hash = ?').run(stateHash);
+    if (!row || row.expires_at < Date.now()) return null;
+    return row.organization_id;
+  })();
+}
+
+export function getGoogleMailConnection(organizationId) {
+  return database.prepare(`SELECT organization_id AS organizationId, email,
+    encrypted_refresh_token AS encryptedRefreshToken, connected_at AS connectedAt
+    FROM google_mail_connections WHERE organization_id = ?`).get(organizationId) ?? null;
+}
+
+export function saveGoogleMailConnection({ organizationId, email, encryptedRefreshToken }) {
+  database.prepare(`INSERT INTO google_mail_connections (organization_id, email, encrypted_refresh_token)
+    VALUES (@organizationId, @email, @encryptedRefreshToken)
+    ON CONFLICT(organization_id) DO UPDATE SET email = excluded.email,
+      encrypted_refresh_token = excluded.encrypted_refresh_token, connected_at = CURRENT_TIMESTAMP`)
+    .run({ organizationId, email, encryptedRefreshToken });
+}
+
+export function deleteGoogleMailConnection(organizationId) {
+  database.transaction(() => {
+    database.prepare('DELETE FROM google_mail_connections WHERE organization_id = ?').run(organizationId);
+    database.prepare('DELETE FROM google_mail_messages WHERE organization_id = ?').run(organizationId);
+  })();
+}
+
+export function saveGoogleMailMessage({ organizationId, message }) {
+  database.prepare(`INSERT INTO google_mail_messages (
+    organization_id, gmail_message_id, thread_id, sender, subject, received_at, snippet, attachments_json
+  ) VALUES (@organizationId, @id, @threadId, @sender, @subject, @receivedAt, @snippet, @attachmentsJson)
+  ON CONFLICT(organization_id, gmail_message_id) DO UPDATE SET
+    thread_id = excluded.thread_id, sender = excluded.sender, subject = excluded.subject,
+    received_at = excluded.received_at, snippet = excluded.snippet,
+    attachments_json = excluded.attachments_json, synced_at = CURRENT_TIMESTAMP`).run({
+    organizationId,
+    id: message.id,
+    threadId: message.threadId || null,
+    sender: message.sender || null,
+    subject: message.subject || '(Sin asunto)',
+    receivedAt: message.receivedAt || null,
+    snippet: message.snippet || '',
+    attachmentsJson: JSON.stringify(message.attachments || []),
+  });
+}
+
+export function listGoogleMailMessages(organizationId) {
+  return database.prepare(`SELECT gmail_message_id AS id, thread_id AS threadId, sender, subject,
+    received_at AS receivedAt, snippet, attachments_json AS attachmentsJson, synced_at AS syncedAt
+    FROM google_mail_messages WHERE organization_id = ? ORDER BY received_at DESC LIMIT 50`).all(organizationId)
+    .map((row) => ({ ...row, attachments: JSON.parse(row.attachmentsJson || '[]'), attachmentsJson: undefined }));
+}
+
+export function hasGoogleMailMessage(organizationId, messageId) {
+  return Boolean(database.prepare('SELECT 1 FROM google_mail_messages WHERE organization_id = ? AND gmail_message_id = ?').get(organizationId, messageId));
 }

@@ -5,7 +5,7 @@
   "packageManager": "pnpm@11.25.0",
   "type": "module",
   "scripts": {
-    "dev": "node scripts/dev.js",
+    "dev": "node --env-file-if-exists=.env scripts/dev.js",
     "build": "vite build",
     "preview": "vite preview",
     "format": "oxfmt",

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const node = process.execPath;
 const children = [
-  spawn(node, ['server/index.js'], { cwd: root, stdio: 'inherit', env: process.env }),
+  spawn(node, ['--watch', 'server/index.js'], { cwd: root, stdio: 'inherit', env: process.env }),
   spawn(node, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', process.env.PORT || '5173'], { cwd: root, stdio: 'inherit', env: process.env }),
 ];
 
