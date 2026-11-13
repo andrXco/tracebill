@@ -13,7 +13,8 @@ import {
 const GOOGLE = 'google';
 const invoiceHeaders = [
   'TraceBill ID', 'N° factura', 'Proveedor', 'NIT / RUT', 'CUFE', 'Emisión', 'Vencimiento',
-  'Subtotal', 'Impuestos', 'Total', 'Moneda', 'Categoría', 'Responsable', 'Estado', 'Origen',
+  'Subtotal', 'Impuestos', 'Total', 'Moneda', 'Categoría', 'Responsable', 'Estado de revisión', 'Origen',
+  'Tipo de documento', 'Estado de pago', 'Valor pagado', 'Saldo pendiente', 'Medio de pago', 'Descripción',
 ];
 const itemHeaders = [
   'TraceBill línea ID', 'TraceBill ID', 'N° factura', 'Proveedor', 'Línea', 'Producto o servicio',
@@ -94,6 +95,12 @@ function invoiceRow(invoice) {
     invoice.owner,
     invoice.status,
     invoice.sourceEmail ? `Correo: ${invoice.sourceEmail}` : invoice.sourceType || 'Manual',
+    invoice.documentType === 'receipt' ? 'Recibo / comprobante' : 'Factura de compra',
+    invoice.paymentStatus === 'paid' ? 'Pagada' : invoice.paymentStatus === 'partial' ? 'Pago parcial' : 'Pendiente de pago',
+    Number(invoice.amountPaid || 0),
+    Math.max(0, Number(invoice.total || 0) - Number(invoice.amountPaid || 0)),
+    invoice.paymentMethod,
+    invoice.description,
   ];
 }
 
@@ -238,16 +245,18 @@ async function createGoogleWorkbook(accessToken, invoices) {
       ...tableFormatRequests(itemsSheet.properties.sheetId, itemHeaders.length),
     ],
   });
-  await googleWriteValues(accessToken, created.spreadsheetId, 'Facturas!A1:O1', [invoiceHeaders]);
+  const invoiceLastColumn = String.fromCharCode(64 + invoiceHeaders.length);
+  await googleWriteValues(accessToken, created.spreadsheetId, `Facturas!A1:${invoiceLastColumn}1`, [invoiceHeaders]);
   await googleWriteValues(accessToken, created.spreadsheetId, "'Productos y servicios'!A1:K1", [itemHeaders]);
   const invoiceRows = jsonValues(invoices.map(invoiceRow));
   const detailsRows = jsonValues(invoices.flatMap(itemRows));
-  if (invoiceRows.length) await googleAppendValues(accessToken, created.spreadsheetId, 'Facturas!A:O', invoiceRows);
+  if (invoiceRows.length) await googleAppendValues(accessToken, created.spreadsheetId, `Facturas!A:${invoiceLastColumn}`, invoiceRows);
   if (detailsRows.length) await googleAppendValues(accessToken, created.spreadsheetId, "'Productos y servicios'!A:K", detailsRows);
   return { workbookId: created.spreadsheetId, workbookUrl: created.spreadsheetUrl, workbookMetadata: {} };
 }
 
 async function syncGoogleInvoices(accessToken, connection, invoices) {
+  await googleWriteValues(accessToken, connection.workbookId, `Facturas!A1:${String.fromCharCode(64 + invoiceHeaders.length)}1`, [invoiceHeaders]);
   const rows = jsonValues(invoices.map(invoiceRow));
   const details = jsonValues(invoices.flatMap(itemRows));
   await googleSyncRows(accessToken, connection, 'Facturas', invoiceHeaders.length, rows);
