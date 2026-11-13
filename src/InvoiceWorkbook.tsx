@@ -3,12 +3,17 @@ import './InvoiceWorkbook.css';
 
 export type WorkbookInvoice = {
   id: string;
+  databaseId?: string;
   provider: string;
   received: string;
   due: string;
   amount: number;
   owner: string;
   status: string;
+  documentType?: string;
+  paymentStatus?: string;
+  amountPaid?: number;
+  paymentMethod?: string | null;
   category: string;
   invoiceNumber?: string;
   supplierNit?: string | null;
@@ -21,6 +26,8 @@ export type WorkbookInvoice = {
   description?: string | null;
   sourceType?: string | null;
   sourceEmail?: string | null;
+  sourceSubject?: string | null;
+  storedFileName?: string | null;
   originalFileName?: string | null;
   createdAt?: string | null;
   taxes?: { name: string; rate: number | null; amount: number | null }[];
