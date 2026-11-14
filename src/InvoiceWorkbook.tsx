@@ -3,17 +3,12 @@ import './InvoiceWorkbook.css';
 
 export type WorkbookInvoice = {
   id: string;
-  databaseId?: string;
   provider: string;
   received: string;
   due: string;
   amount: number;
   owner: string;
   status: string;
-  documentType?: string;
-  paymentStatus?: string;
-  amountPaid?: number;
-  paymentMethod?: string | null;
   category: string;
   invoiceNumber?: string;
   supplierNit?: string | null;
@@ -26,8 +21,6 @@ export type WorkbookInvoice = {
   description?: string | null;
   sourceType?: string | null;
   sourceEmail?: string | null;
-  sourceSubject?: string | null;
-  storedFileName?: string | null;
   originalFileName?: string | null;
   createdAt?: string | null;
   taxes?: { name: string; rate: number | null; amount: number | null }[];
@@ -138,8 +131,7 @@ export function InvoiceWorkbook({
       try {
         const current = await refreshStatus();
         if (cancelled) return;
-        // Synchronize on entry so legacy workbooks gain the report and chart tabs before the user opens them.
-        if (current.providers.google?.connected) await sync(initialInvoiceId);
+        if (initialInvoiceId && current.providers.google?.connected) await sync(initialInvoiceId);
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : 'No se pudo consultar Google Sheets.');
       } finally {
@@ -167,32 +159,32 @@ export function InvoiceWorkbook({
     }
   };
 
-  return <section className="connected-workbook" aria-label="Informe de compras en Google Sheets">
+  return <section className="connected-workbook" aria-label="Libro de facturas en Google Sheets">
     <div className="cloud-workbook-heading">
-      <div><span className="eyebrow">GOOGLE SHEETS</span><h2>Informe de compras</h2><p>Un libro organizado para consultar tus compras, pagos y tendencias.</p></div>
+      <div><span className="eyebrow">GOOGLE SHEETS</span><h2>Libro de facturas</h2><p>Un libro real de tu cuenta Google, con las herramientas nativas de Sheets.</p></div>
       <button className="secondary" onClick={onBack}>Volver a facturas</button>
     </div>
 
     {error && <p className="cloud-workbook-error" role="alert">{error}</p>}
     {notice && <p className="cloud-workbook-notice" role="status">{notice}</p>}
     {loading ? <div className="cloud-workbook-loading">Consultando Google Sheets…</div> : !status ? <section className="cloud-workbook-empty"><strong>Servidor de TraceBill no disponible</strong><p>Comprueba que la API local esté iniciada y vuelve a cargar esta sección.</p></section> : !status.available ? <section className="cloud-workbook-empty"><strong>Integraciones deshabilitadas</strong><p>Las conexiones se habilitan después de incorporar inicio de sesión y contexto de empresa.</p></section> : !google?.connected ? <>
-      <div className="cloud-workbook-explainer"><strong>Conecta Google Sheets para crear tu informe de compras.</strong><p>El libro incluye un informe anual, un registro detallado y una pestaña independiente con gráficos. Las facturas recibidas actualizan el registro y sus resúmenes.</p><small>Conecta primero Gmail y usa el mismo correo Google para crear el libro.</small></div>
+      <div className="cloud-workbook-explainer"><strong>Conecta Google Sheets para crear tu libro.</strong><p>TraceBill lo guardará en la cuenta que autorices y mantendrá las hojas de facturas y productos/servicios al día.</p><small>Conecta primero Gmail y usa el mismo correo Google para crear el libro.</small></div>
       {!google?.configured && <p className="cloud-workbook-setup">Configura las credenciales OAuth en tu archivo local <code>.env</code>. Consulta <code>docs/spreadsheet-integrations.md</code>.</p>}
       <article className="cloud-provider-card">
-        <span className="cloud-sheet-icon"><img src="/google-sheets-logo.svg" alt="Google Sheets" /></span>
+        <span className="cloud-sheet-icon" aria-hidden="true"><span className="google-g">G</span></span>
         <div className="cloud-provider-copy"><strong>Google Sheets</strong><p>Libro privado y editable en tu Google Drive.</p>{!google?.configured && <small>Falta: {google?.missing.join(', ') || 'configuración OAuth'}</small>}</div>
         {google?.configured ? <a className="primary" href="/api/integrations/spreadsheets/google/start">Conectar Google Sheets</a> : <button className="primary" disabled>Conexión sin configurar</button>}
       </article>
     </> : <>
       <div className="cloud-workbook-toolbar">
-        <div className="cloud-provider-tabs"><span className="active"><span className="cloud-sheet-icon"><img src="/google-sheets-logo.svg" alt="" /></span>Google Sheets</span></div>
+        <div className="cloud-provider-tabs"><span className="active"><span className="cloud-sheet-icon" aria-hidden="true"><span className="google-g">G</span></span>Google Sheets</span></div>
         <div className="cloud-workbook-actions"><button className="secondary" disabled={syncing} onClick={() => sync()}>{syncing ? 'Sincronizando…' : 'Sincronizar facturas'}</button></div>
       </div>
       {google.workbookUrl && <div className="cloud-provider-view">
         <div className="cloud-provider-meta"><span><strong>{google.name}</strong><small>{google.email || 'Cuenta conectada'} · última sincronización: {formatTimestamp(google.lastSyncAt)}</small></span><button className="link" onClick={disconnect}>Desconectar</button></div>
         <div className="cloud-native-card google">
-          <span className="cloud-sheet-icon"><img src="/google-sheets-logo.svg" alt="Google Sheets" /></span>
-          <div><strong>Tu informe está listo</strong><p>Consulta el resumen anual, el registro de cada documento y los gráficos por mes, categoría y estado de pago.</p><small>El informe se calcula en COP y puedes cambiar el año en la pestaña «Informe anual». El libro permanece en Drive y no se descarga.</small></div>
+          <span className="cloud-sheet-icon" aria-hidden="true"><span className="google-g">G</span></span>
+          <div><strong>Tu libro real está listo</strong><p>Las facturas revisadas en TraceBill se guardan en este libro de Google Sheets.</p><small>Se abre con el editor completo de Google. El libro permanece en Drive y no se descarga.</small></div>
           <a className="primary" href={google.workbookUrl} target="_blank" rel="noreferrer">Abrir en Google Sheets</a>
         </div>
         {google.lastError && <p className="cloud-workbook-error" role="alert">Último error de sincronización: {google.lastError}</p>}

@@ -29,10 +29,6 @@ database.exec(`
     owner TEXT NOT NULL DEFAULT 'Laura Gómez',
     category TEXT NOT NULL DEFAULT 'Servicios',
     status TEXT NOT NULL DEFAULT 'Pendiente',
-    document_type TEXT NOT NULL DEFAULT 'invoice',
-    payment_status TEXT NOT NULL DEFAULT 'unpaid',
-    amount_paid REAL NOT NULL DEFAULT 0,
-    payment_method TEXT,
     source_type TEXT,
     source_email TEXT,
     source_subject TEXT,
@@ -90,15 +86,9 @@ database.exec(`
 `);
 
 const invoiceColumns = new Set(database.pragma('table_info(invoices)').map((column) => column.name));
-for (const column of ['source_email', 'source_subject', 'source_message_id', 'source_attachment_id', 'payment_method']) {
+for (const column of ['source_email', 'source_subject', 'source_message_id', 'source_attachment_id']) {
   if (!invoiceColumns.has(column)) database.exec(`ALTER TABLE invoices ADD COLUMN ${column} TEXT`);
 }
-if (!invoiceColumns.has('document_type')) database.exec("ALTER TABLE invoices ADD COLUMN document_type TEXT NOT NULL DEFAULT 'invoice'");
-if (!invoiceColumns.has('payment_status')) database.exec("ALTER TABLE invoices ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid'");
-if (!invoiceColumns.has('amount_paid')) database.exec('ALTER TABLE invoices ADD COLUMN amount_paid REAL NOT NULL DEFAULT 0');
-database.exec("UPDATE invoices SET payment_status = 'paid', amount_paid = total WHERE status = 'Pagada' AND payment_status = 'unpaid'");
-database.exec("UPDATE invoices SET status = 'Aprobada' WHERE status IN ('Pagada', 'Vencida')");
-database.exec("UPDATE invoices SET status = 'Recibida' WHERE status = 'Pendiente'");
 database.exec(`CREATE UNIQUE INDEX IF NOT EXISTS invoices_unique_gmail_attachment
   ON invoices(source_message_id, source_attachment_id)
   WHERE source_message_id IS NOT NULL AND source_attachment_id IS NOT NULL`);
@@ -125,10 +115,6 @@ function deserialize(row) {
     owner: row.owner,
     category: row.category,
     status: row.status,
-    documentType: row.document_type,
-    paymentStatus: row.payment_status,
-    amountPaid: row.amount_paid,
-    paymentMethod: row.payment_method,
     sourceType: row.source_type,
     sourceEmail: row.source_email,
     sourceSubject: row.source_subject,
@@ -154,12 +140,12 @@ export function saveInvoice(payload) {
       id, invoice_number, supplier_name, supplier_nit, cufe, issue_date, due_date, currency,
       subtotal, tax_total, total, description, owner, category, status, source_type,
       source_email, source_subject, source_message_id, source_attachment_id,
-      original_file_name, stored_file_name, field_states, document_type, payment_status, amount_paid, payment_method
+      original_file_name, stored_file_name, field_states
     ) VALUES (
       @id, @invoiceNumber, @supplierName, @supplierNit, @cufe, @issueDate, @dueDate, @currency,
       @subtotal, @taxTotal, @total, @description, @owner, @category, @status, @sourceType,
       @sourceEmail, @sourceSubject, @sourceMessageId, @sourceAttachmentId,
-      @originalFileName, @storedFileName, @fieldStates, @documentType, @paymentStatus, @amountPaid, @paymentMethod
+      @originalFileName, @storedFileName, @fieldStates
     )`).run({
       id,
       invoiceNumber: payload.invoiceNumber,
@@ -184,10 +170,6 @@ export function saveInvoice(payload) {
       originalFileName: payload.originalFileName || null,
       storedFileName: payload.storedFileName || null,
       fieldStates: JSON.stringify(payload.fieldStates || {}),
-      documentType: payload.documentType || 'invoice',
-      paymentStatus: payload.paymentStatus || 'unpaid',
-      amountPaid: Number(payload.amountPaid || 0),
-      paymentMethod: payload.paymentMethod || null,
     });
     nested('INSERT INTO invoice_taxes (invoice_id, code, name, rate, taxable_amount, amount) VALUES (?, ?, ?, ?, ?, ?)', id,
       (payload.taxes || []).map((tax) => [tax.code || null, tax.name || 'Impuesto', tax.rate ?? null, tax.taxableAmount ?? null, tax.amount ?? null]));
@@ -201,15 +183,6 @@ export function saveInvoice(payload) {
 export function getInvoice(id) {
   const row = database.prepare('SELECT * FROM invoices WHERE id = ?').get(id);
   return row ? deserialize(row) : null;
-}
-
-export function updateInvoice(id, payload) {
-  const current = getInvoice(id);
-  if (!current) return null;
-  database.prepare(`UPDATE invoices SET status = ?, payment_status = ?, amount_paid = ?, payment_method = ? WHERE id = ?`)
-    .run(payload.status ?? current.status, payload.paymentStatus ?? current.paymentStatus,
-      payload.amountPaid ?? current.amountPaid, payload.paymentMethod ?? current.paymentMethod, id);
-  return getInvoice(id);
 }
 
 export function saveGoogleOAuthState(stateHash, organizationId, expiresAt) {
