@@ -21,6 +21,7 @@
 .cloud-provider-copy p,.cloud-provider-copy small{color:#8993a3;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
 .cloud-provider-copy small{color:#a36511}
 .cloud-provider-card .primary{flex:none;white-space:nowrap}
+.workbook-button-icon{width:19px;height:15px;object-fit:contain}
 .cloud-workbook-toolbar{display:flex;justify-content:space-between;align-items:center;gap:14px;border-bottom:1px solid #e5e9f1}
 .cloud-provider-tabs{display:flex;align-items:center;gap:4px}
 .cloud-provider-tabs>span{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:2px solid #16834d;color:#167b48;font-size:12px;font-weight:600}

@@ -145,7 +145,7 @@ function Invoices({ invoices, initialStatus, create, openInvoice, openWorkbook }
       <label className="search"><Icon name="search"/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar factura o proveedor..." /></label>
       <select value={status} onChange={e => setStatus(e.target.value)}><option value="">Todos los estados de revisión</option>{reviewStates.map(s => <option key={s}>{s}</option>)}</select>
       <select value={provider} onChange={e => setProvider(e.target.value)}><option value="">Todos los proveedores</option>{[...new Set(invoices.map(i => i.provider))].map(p => <option key={p}>{p}</option>)}</select>
-      <button className="secondary workbook-open-button" onClick={openWorkbook}><Icon name="file"/> Ver Google Sheets</button>
+      <button className="secondary workbook-open-button" onClick={openWorkbook}><img className="workbook-button-icon" src="/excel-workbook.png" alt="" /> Libro de compras</button>
       <button className="primary" onClick={create}><Icon name="plus"/> Registrar factura</button>
     </div>
     <div className="filter-chips">{reviewStates.map(s => <button className={status === s ? 'selected' : ''} onClick={() => setStatus(status === s ? '' : s)} key={s}><i className={statusClass[s]}/>{s} <b>{invoices.filter(i => i.status === s).length}</b></button>)}</div>
@@ -389,7 +389,7 @@ function GoogleIntegration({ onImportAttachment }: { onImportAttachment: (draft:
         connected: 'Cuenta de Google conectada.', denied: 'Se canceló la autorización de Google.',
         invalid_state: 'La autorización venció o no se pudo validar. Intenta conectar de nuevo.',
         missing_refresh_token: 'Google no entregó acceso persistente. Desconecta TraceBill desde tu cuenta Google e inténtalo de nuevo.',
-        account_mismatch: 'Conecta Gmail y Google Sheets con el mismo correo Google.',
+        account_mismatch: 'Para registrar facturas en este libro, conecta Google Sheets con la misma cuenta que usas para Gmail.',
         oauth_failed: 'Google no pudo completar la conexión. Revisa la configuración OAuth del servidor.',
       };
       if (result === 'connected') setNotice(messages[result]);
@@ -464,7 +464,7 @@ function GoogleIntegration({ onImportAttachment }: { onImportAttachment: (draft:
     } finally { setImporting(''); }
   };
   return <div className="settings-content integration-content">
-    <div className="settings-heading"><span className="large-avatar google-avatar"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /></span><div><h2>Gmail</h2><p>Conecta el Gmail que recibe facturas. Usa esa misma cuenta al crear tu libro en Google Sheets.</p></div></div>
+    <div className="settings-heading"><span className="large-avatar google-avatar"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /></span><div><h2>Gmail</h2><p>Conecta el correo donde recibes tus facturas para revisarlas antes de registrarlas.</p></div></div>
     {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="google-notice" role="status"><Icon name="check" size={15}/>{notice}</p>}
     {loading ? <div className="google-loading">Consultando la conexión de Google…</div> : !status ? <section className="google-connect-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>Servidor de TraceBill no disponible</strong><small>No se pudo consultar el estado de la conexión.</small></div><span className="integration-disconnected">Sin respuesta</span></div><div className="google-setup-instructions"><p>Comprueba que la API local esté iniciada y vuelve a cargar esta sección. TraceBill no ha intentado conectar ninguna cuenta.</p></div></section> : !status.configured ? <section className="google-connect-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>Gmail</strong><small>El servidor aún no tiene credenciales OAuth de Google configuradas.</small></div><span className="integration-disconnected">No configurado</span></div><div className="google-setup-instructions"><strong>Para activar la conexión real:</strong><ol><li>Crea un cliente OAuth de tipo aplicación web en Google Cloud.</li><li>Registra la URL de retorno que usará TraceBill.</li><li>Agrega las credenciales y la clave de cifrado al archivo local <code>.env</code>.</li></ol><p>Variables pendientes: {status.missing.join(', ') || 'ninguna'}</p></div></section> : !status.connected ? <section className="google-connect-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>Gmail</strong><small>La autorización abrirá Google y solicitará permiso de solo lectura para Gmail.</small></div><span className="integration-disconnected">Desconectado</span></div><div className="google-connect-details"><div><Icon name="check" size={15}/><span>Se conectará la cuenta que elijas en Google</span></div><div><Icon name="check" size={15}/><span>TraceBill buscará PDF, XML y ZIP recientes en Recibidos</span></div><div><Icon name="check" size={15}/><span>Tú revisas los datos antes de registrar cada factura</span></div></div><a className="primary google-connect-button" href="/api/integrations/google/start"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" />Conectar Gmail</a></section> : <>
       <section className="google-connected-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>{status.email}</strong><small>Cuenta de Gmail conectada a TraceBill</small></div><span className="integration-connected"><i/>Conectado</span></div><div className="google-connection-meta"><span><small>Proveedor</small><strong>Gmail</strong></span><span><small>Correos detectados</small><strong>{status.messages.length}</strong></span><span><small>Sincronización</small><strong>Automática cada 5 min</strong></span></div><div className="google-connected-actions"><button className="primary" onClick={sync} disabled={syncing}><Icon name="refresh"/>{syncing ? 'Sincronizando…' : 'Sincronizar ahora'}</button><button className="ghost" onClick={disconnect}>Desconectar</button><span>Solo lectura · No se envían ni modifican correos</span></div></section>
@@ -527,7 +527,7 @@ export default function App() {
     alerts: ['Alertas','Mantente al día con vencimientos y cambios importantes'],
     reports: ['Reportes','Analiza el comportamiento financiero de tus facturas'],
     settings: ['Configuración','Personaliza tu cuenta y las preferencias de TraceBill'],
-    workbook: ['Registro de compras','Consulta tu libro de compras de Google Sheets'],
+    workbook: ['Libro de compras','Consulta facturas, pagos y gastos por período'],
   };
   const goInvoices = (status = '') => { setInitialStatus(status); setPage('invoices'); };
   const save = (invoice: Invoice) => { setInvoices(current => [invoice, ...current.filter(item => item.id !== invoice.id)]); setPage('workbook'); setInitialStatus(''); setSelected(null); setHighlightedInvoiceId(invoice.id); setEmailDraft(null); };
