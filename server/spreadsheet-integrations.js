@@ -284,20 +284,20 @@ function ledgerFormatRequests(sheetId) {
 
 function chartFormatRequests(sheetId) {
   return [
-    { mergeCells: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 }, mergeType: 'MERGE_ALL' } },
-    { mergeCells: { range: { sheetId, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 0, endColumnIndex: 16 }, mergeType: 'MERGE_ALL' } },
-    { repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { backgroundColor: { red: 0.11, green: 0.18, blue: 0.30 }, textFormat: { bold: true, fontSize: 20, foregroundColor: { red: 1, green: 1, blue: 1 } }, verticalAlignment: 'MIDDLE' } }, fields: 'userEnteredFormat' } },
+    { repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { backgroundColor: { red: 0.11, green: 0.18, blue: 0.30 }, textFormat: { bold: true, fontSize: 20, foregroundColor: { red: 1, green: 1, blue: 1 } }, verticalAlignment: 'MIDDLE' } }, fields: 'userEnteredFormat' } },
     { updateDimensionProperties: { range: { sheetId, dimension: 'ROWS', startIndex: 0, endIndex: 1 }, properties: { pixelSize: 48 }, fields: 'pixelSize' } },
-    { repeatCell: { range: { sheetId, startRowIndex: 1, endRowIndex: 2 }, cell: { userEnteredFormat: { textFormat: { foregroundColor: { red: 0.36, green: 0.41, blue: 0.49 }, italic: true } } }, fields: 'userEnteredFormat.textFormat' } },
+    { repeatCell: { range: { sheetId, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { textFormat: { foregroundColor: { red: 0.36, green: 0.41, blue: 0.49 }, italic: true } } }, fields: 'userEnteredFormat.textFormat' } },
   ];
 }
 
 function chartRequests(reportId, chartsId) {
   const chartData = (sheetId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex) => ({ sourceRange: { sources: [{ sheetId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex }] } });
+  const domain = (sheetId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex) => ({ domain: chartData(sheetId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex) });
+  const series = (sheetId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex) => ({ series: chartData(sheetId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex) });
   const common = { overlayPosition: { anchorCell: { sheetId: chartsId, rowIndex: 2, columnIndex: 0 }, widthPixels: 650, heightPixels: 360 } };
   return [
-    { addChart: { chart: { spec: { title: 'Compras por mes (COP)', basicChart: { chartType: 'COLUMN', legendPosition: 'NO_LEGEND', headerCount: 0, domains: [chartData(reportId, 9, 21, 0, 1)], series: [chartData(reportId, 9, 21, 7, 8)] } }, position: common } } },
-    { addChart: { chart: { spec: { title: 'Compras por categoría (COP)', basicChart: { chartType: 'BAR', legendPosition: 'NO_LEGEND', headerCount: 0, domains: [chartData(reportId, 9, 15, 11, 12)], series: [chartData(reportId, 9, 15, 12, 13)] } }, position: { overlayPosition: { anchorCell: { sheetId: chartsId, rowIndex: 21, columnIndex: 0 }, widthPixels: 650, heightPixels: 360 } } } } },
+    { addChart: { chart: { spec: { title: 'Compras por mes (COP)', basicChart: { chartType: 'COLUMN', legendPosition: 'NO_LEGEND', headerCount: 0, domains: [domain(reportId, 9, 21, 0, 1)], series: [series(reportId, 9, 21, 7, 8)] } }, position: common } } },
+    { addChart: { chart: { spec: { title: 'Compras por categoría (COP)', basicChart: { chartType: 'BAR', legendPosition: 'NO_LEGEND', headerCount: 0, domains: [domain(reportId, 9, 15, 11, 12)], series: [series(reportId, 9, 15, 12, 13)] } }, position: { overlayPosition: { anchorCell: { sheetId: chartsId, rowIndex: 21, columnIndex: 0 }, widthPixels: 650, heightPixels: 360 } } } } },
     { addChart: { chart: { spec: { title: 'Estado de pago (COP)', pieChart: { legendPosition: 'RIGHT_LEGEND', domain: chartData(reportId, 9, 12, 14, 15), series: chartData(reportId, 9, 12, 15, 16) } }, position: { overlayPosition: { anchorCell: { sheetId: chartsId, rowIndex: 2, columnIndex: 8 }, widthPixels: 580, heightPixels: 360 } } } } },
   ];
 }
@@ -451,7 +451,7 @@ async function syncGoogleInvoices(accessToken, connection, invoices, allInvoices
     await googleWriteValues(accessToken, connection.workbookId, `'${chartsSheet}'!A1:P2`, [['ANÁLISIS DE COMPRAS'], ['Tendencias construidas automáticamente a partir del informe anual.']]);
     await googleRequest(accessToken, `${workbookUrl}:batchUpdate`, 'POST', { requests: [
       { updateSheetProperties: { properties: { sheetId: charts.properties.sheetId, gridProperties: { hideGridlines: true } }, fields: 'gridProperties.hideGridlines' } },
-      ...(createdCharts ? chartFormatRequests(charts.properties.sheetId) : []),
+      ...chartFormatRequests(charts.properties.sheetId),
       ...chartRequests(report.properties.sheetId, charts.properties.sheetId),
     ] });
   }
