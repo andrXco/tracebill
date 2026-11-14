@@ -17,8 +17,9 @@
 .app-shell { min-height:100vh; display:flex; }
 .sidebar { position:fixed; z-index:30; width:238px; inset:0 auto 0 0; background:#fff; border-right:1px solid var(--line); padding:25px 16px; display:flex; flex-direction:column; }
 .brand { display:flex; align-items:center; gap:11px; padding:0 10px 28px; font-size:18px; }
-.brand-mark { width:34px;height:34px;border-radius:9px;background:var(--blue);color:white;display:grid;place-items:center;box-shadow:0 7px 18px #2563eb40;overflow:hidden; }
-.brand-mark img { width:100%;height:100%;display:block;object-fit:cover;border-radius:inherit; }
+.brand-mark { width:40px;height:40px;border-radius:9px;background:transparent;display:grid;place-items:center;flex:none; }
+.brand-mark img { width:100%;height:100%;display:block;object-fit:contain; }
+.brand strong span:last-child { color:#0875ff; }
 .sidebar nav { display:flex; flex-direction:column; gap:5px; }
 .sidebar nav button { border:0;background:transparent;color:#788296;display:flex;align-items:center;gap:13px;padding:12px 14px;border-radius:9px;text-align:left;font-size:14px;transition:.18s; }
 .sidebar nav button:hover { background:#f6f8fc;color:#344055; }
