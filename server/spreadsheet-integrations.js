@@ -580,7 +580,7 @@ export function createSpreadsheetIntegrationsRouter({ listInvoices }) {
       ? new Set(request.body.invoiceNumbers.map(value => String(value)))
       : null;
     const invoices = invoiceNumbers
-      ? allInvoices.filter(invoice => invoiceNumbers.has(String(invoice.invoiceNumber)))
+      ? allInvoices.filter(invoice => invoiceNumbers.has(String(invoice.invoiceNumber)) || invoiceNumbers.has(String(invoice.id)))
       : allInvoices;
     try {
       const token = await googleAccessToken(connection);

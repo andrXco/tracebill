@@ -138,7 +138,8 @@ export function InvoiceWorkbook({
       try {
         const current = await refreshStatus();
         if (cancelled) return;
-        if (initialInvoiceId && current.providers.google?.connected) await sync(initialInvoiceId);
+        // Synchronize on entry so legacy workbooks gain the report and chart tabs before the user opens them.
+        if (current.providers.google?.connected) await sync(initialInvoiceId);
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : 'No se pudo consultar Google Sheets.');
       } finally {
