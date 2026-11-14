@@ -65,7 +65,7 @@ function Sidebar({ page, setPage, open, close }: { page: Page; setPage: (p: Page
   return <>
     {open && <button className="scrim" onClick={close} aria-label="Cerrar menú" />}
     <aside className={open ? 'sidebar open' : 'sidebar'}>
-      <div className="brand"><span className="brand-mark"><Icon name="file" size={19}/></span><strong>TraceBill</strong></div>
+      <div className="brand"><span className="brand-mark"><img src="/favicon.svg" alt="" /></span><strong>TraceBill</strong></div>
       <nav>
         {nav.map(([id, icon, label]) => <button key={id} className={page === id || (page === 'create' && id === 'invoices') || (page === 'workbook' && id === 'invoices') ? 'active' : ''} onClick={() => { setPage(id); close(); }}>
           <Icon name={icon}/><span>{label}</span>{id === 'alerts' && <b className="badge">3</b>}
@@ -82,7 +82,7 @@ function Header({ title, subtitle, onMenu, onNotices }: { title: string; subtitl
     <div className="page-title"><h1>{title}</h1><p>{subtitle}</p></div>
     <div className="top-actions">
       <button className="notice-btn" onClick={onNotices}><Icon name="bell"/><i /></button>
-      <div className="user-label"><div><strong>Laura Gómez</strong><small>Tecno Construcciones S.A.</small></div><span className="avatar">LG</span></div>
+      <div className="user-label"><div><strong>Laura Gómez</strong><small>TraceBill</small></div><span className="avatar">LG</span></div>
     </div>
   </header>;
 }
@@ -482,7 +482,7 @@ function Settings({ onImportAttachment }: { onImportAttachment: (draft: Draft) =
   const [saved, setSaved] = useState(false);
   return <section className="card settings-card"><div className="settings-tabs">{['Perfil','Empresa','Notificaciones','Integraciones'].map(x => <button className={tab === x ? 'active' : ''} onClick={() => {setTab(x);setSaved(false)}} key={x}>{x}</button>)}</div>
     {tab === 'Integraciones' ? <GoogleIntegration onImportAttachment={onImportAttachment}/> : <div className="settings-content"><div className="settings-heading"><span className="large-avatar">{tab.slice(0,2).toUpperCase()}</span><div><h2>{tab}</h2><p>Administra la información y preferencias de {tab.toLowerCase()}.</p></div></div>
-      <div className="form-grid">{tab === 'Perfil' ? <><Field label="Nombre completo"><input defaultValue="Laura Gómez"/></Field><Field label="Correo electrónico"><input defaultValue="laura.gomez@tecno.com"/></Field><Field label="Cargo"><input defaultValue="Administradora financiera"/></Field><Field label="Teléfono"><input defaultValue="+57 300 555 0182"/></Field></> : tab === 'Empresa' ? <><Field label="Razón social"><input defaultValue="Tecno Construcciones S.A.S."/></Field><Field label="NIT"><input defaultValue="901.456.789-2"/></Field><Field label="Ciudad"><input defaultValue="Bogotá, Colombia"/></Field><Field label="Moneda principal"><select><option>COP — Peso colombiano</option></select></Field></> : <><Field label="Canal principal"><select><option>Correo y plataforma</option><option>Solo plataforma</option></select></Field><Field label="Frecuencia"><select><option>Inmediata</option><option>Resumen diario</option></select></Field></>}</div>
+      <div className="form-grid">{tab === 'Perfil' ? <><Field label="Nombre completo"><input defaultValue="Laura Gómez"/></Field><Field label="Correo electrónico"><input defaultValue="laura.gomez@tecno.com"/></Field><Field label="Cargo"><input defaultValue="Administradora financiera"/></Field><Field label="Teléfono"><input defaultValue="+57 300 555 0182"/></Field></> : tab === 'Empresa' ? <><Field label="Razón social"><input defaultValue="TraceBill"/></Field><Field label="NIT"><input defaultValue="901.456.789-2"/></Field><Field label="Ciudad"><input defaultValue="Bogotá, Colombia"/></Field><Field label="Moneda principal"><select><option>COP — Peso colombiano</option></select></Field></> : <><Field label="Canal principal"><select><option>Correo y plataforma</option><option>Solo plataforma</option></select></Field><Field label="Frecuencia"><select><option>Inmediata</option><option>Resumen diario</option></select></Field></>}</div>
       <button className="primary settings-save" onClick={() => setSaved(true)}><Icon name="check"/>{saved ? 'Cambios guardados' : 'Guardar cambios'}</button>
     </div>}
   </section>;

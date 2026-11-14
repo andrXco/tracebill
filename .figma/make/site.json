@@ -1,6 +1,10 @@
 {
-  "title": "Tray Civil",
-  "description": "An interactive, polished mockup that lets users explore every screen and feature through clickable controls, making the product experience easy to evaluate.",
+  "title": "TraceBill | Gestión de facturas",
+  "description": "Organiza, revisa y da seguimiento a tus facturas en TraceBill.",
+  "language": "es",
+  "icons": {
+    "icon": "/favicon.svg"
+  },
   "robots": {
     "index": false
   },
