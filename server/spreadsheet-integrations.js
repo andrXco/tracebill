@@ -408,7 +408,7 @@ async function createGoogleWorkbook(accessToken, payments, invoices) {
   return { workbookId: created.spreadsheetId, workbookUrl: created.spreadsheetUrl, workbookMetadata: {} };
 }
 
-async function syncGooglePayments(accessToken, connection, payments, allPayments, allInvoices) {
+export async function syncGooglePayments(accessToken, connection, payments, allPayments, allInvoices) {
   const workbookUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(connection.workbookId)}`;
   const getWorkbook = () => googleRequest(accessToken, `${workbookUrl}?fields=sheets(properties(sheetId,title,gridProperties),charts(chartId))`);
   let workbook = await getWorkbook();
@@ -458,13 +458,14 @@ async function syncGooglePayments(accessToken, connection, payments, allPayments
   const report = currentSheets.find(sheet => sheet.properties?.title === reportSheet);
   const charts = currentSheets.find(sheet => sheet.properties?.title === chartsSheet);
   if (!history || !ledger || !report || !charts) throw new Error('No se pudieron preparar todas las pestañas de pagos en Google Sheets.');
-  await googleRequest(accessToken, `${workbookUrl}:batchUpdate`, 'POST', { requests: [
+  const formatRequests = [
     ...(addedHistory ? [...tableFormatRequests(history.properties.sheetId, historyInvoiceHeaders.length), ...historyInvoiceFormatRequests(history.properties.sheetId)] : []),
     ...(addedLedger ? tableFormatRequests(ledger.properties.sheetId, paymentHeaders.length) : []),
     ...(addedLedger ? paymentLedgerFormatRequests(ledger.properties.sheetId) : []),
     ...(addedReport ? paymentReportFormatRequests(report.properties.sheetId) : []),
     ...(addedCharts ? paymentChartsFormatRequests(charts.properties.sheetId) : []),
-  ] });
+  ];
+  if (formatRequests.length) await googleRequest(accessToken, `${workbookUrl}:batchUpdate`, 'POST', { requests: formatRequests });
   const historyLastColumn = String.fromCharCode(64 + historyInvoiceHeaders.length);
   const paymentLastColumn = String.fromCharCode(64 + paymentHeaders.length);
   const historyValues = await googleColumnValues(accessToken, connection.workbookId, historySheet);

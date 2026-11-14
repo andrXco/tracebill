@@ -11,6 +11,11 @@ type PaymentRecord = {
   originalFileName?: string | null; storedFileName?: string | null; createdAt?: string | null;
   fieldStates?: Record<string, { status: 'extracted' | 'missing' | 'review'; source?: string | null }>;
 };
+type HistoricalInvoice = {
+  id: string; invoiceNumber: string; supplierName: string; issueDate?: string | null;
+  total: number; currency: string; category?: string | null;
+  originalFileName?: string | null; storedFileName?: string | null;
+};
 type Draft = {
   paymentDate: string; paymentReference: string; paymentAmount: string;
   supplierName: string; supplierNit: string; currency: string; paymentMethod: string;
@@ -70,14 +75,14 @@ function Status({ value }: { value: string }) {
   return <span className={`status ${statusClass[value] || 'blue'}`}><i />{value}</span>;
 }
 
-function Sidebar({ page, setPage, open, close }: { page: Page; setPage: (p: Page) => void; open: boolean; close: () => void }) {
+function Sidebar({ page, setPage, open, close, reviewCount }: { page: Page; setPage: (p: Page) => void; open: boolean; close: () => void; reviewCount: number }) {
   return <>
     {open && <button className="scrim" onClick={close} aria-label="Cerrar menú" />}
     <aside className={open ? 'sidebar open' : 'sidebar'}>
       <div className="brand"><span className="brand-mark"><img src="/favicon.svg" alt="" /></span><strong><span>Trace</span><span>Bill</span></strong></div>
       <nav>
         {nav.map(([id, icon, label]) => <button key={id} className={page === id || (page === 'create' && id === 'invoices') || (page === 'workbook' && id === 'invoices') ? 'active' : ''} onClick={() => { setPage(id); close(); }}>
-          <Icon name={icon}/><span>{label}</span>{id === 'alerts' && <b className="badge">3</b>}
+          <Icon name={icon}/><span>{label}</span>{id === 'alerts' && reviewCount > 0 && <b className="badge">{reviewCount}</b>}
         </button>)}
       </nav>
       <div className="sidebar-user"><span className="avatar">LG</span><div><strong>Laura Gómez</strong><small>Administradora</small></div><Icon name="dots"/></div>
@@ -85,12 +90,12 @@ function Sidebar({ page, setPage, open, close }: { page: Page; setPage: (p: Page
   </>;
 }
 
-function Header({ title, subtitle, onMenu, onNotices }: { title: string; subtitle: string; onMenu: () => void; onNotices: () => void }) {
+function Header({ title, subtitle, onMenu, onNotices, reviewCount }: { title: string; subtitle: string; onMenu: () => void; onNotices: () => void; reviewCount: number }) {
   return <header className="topbar">
     <button className="mobile-menu icon-btn" onClick={onMenu}><Icon name="menu"/></button>
     <div className="page-title"><h1>{title}</h1><p>{subtitle}</p></div>
     <div className="top-actions">
-      <button className="notice-btn" onClick={onNotices}><Icon name="bell"/><i /></button>
+      <button className="notice-btn" onClick={onNotices} aria-label={`${reviewCount} comprobantes por revisar`}><Icon name="bell"/>{reviewCount > 0 && <i />}</button>
       <div className="user-label"><div><strong>Laura Gómez</strong><small>TraceBill</small></div><span className="avatar">LG</span></div>
     </div>
   </header>;
@@ -111,7 +116,7 @@ function Stats({ payments, onPick }: { payments: PaymentRecord[]; onPick?: (stat
   })}</div>;
 }
 
-function Dashboard({ payments, goInvoices, openPayment }: { payments: PaymentRecord[]; goInvoices: (status?: string) => void; openPayment: (i: PaymentRecord) => void }) {
+function Dashboard({ payments, historicalInvoices, goInvoices, openPayment }: { payments: PaymentRecord[]; historicalInvoices: HistoricalInvoice[]; goInvoices: (status?: string) => void; openPayment: (i: PaymentRecord) => void }) {
   const chart = reviewStates.map((status, index) => [status, payments.filter(payment => payment.status === status).length, ['blue', 'cyan', 'green'][index]]);
   const peak = Math.max(1, ...chart.map(([, count]) => Number(count)));
   const latest = [...payments].sort((a, b) => b.paymentDate.localeCompare(a.paymentDate)).slice(0, 3);
@@ -131,6 +136,7 @@ function Dashboard({ payments, goInvoices, openPayment }: { payments: PaymentRec
     <section className="card recent"><div className="section-head"><div><h2>Pagos recientes</h2><p>Últimos comprobantes revisados</p></div><button className="link" onClick={() => goInvoices()}>Ver todos <Icon name="arrow" size={14}/></button></div>
       <PaymentTable payments={payments.slice(0,5)} openPayment={openPayment}/>
     </section>
+    <HistoricalInvoices invoices={historicalInvoices}/>
   </>;
 }
 
@@ -140,7 +146,16 @@ function PaymentTable({ payments, openPayment }: { payments: PaymentRecord[]; op
   </table>{payments.length === 0 && <div className="empty"><Icon name="search" size={28}/><strong>No hay pagos registrados</strong><span>Los comprobantes registrados aparecerán aquí.</span></div>}</div>;
 }
 
-function Payments({ payments, initialStatus, create, openPayment, openWorkbook }: { payments: PaymentRecord[]; initialStatus: string; create: () => void; openPayment: (i: PaymentRecord) => void; openWorkbook: () => void }) {
+function HistoricalInvoices({ invoices }: { invoices: HistoricalInvoice[] }) {
+  if (!invoices.length) return null;
+  return <section className="card recent"><div className="section-head"><div><h2>Histórico de facturas</h2><p>{invoices.length} documentos anteriores conservados fuera de los totales de pagos</p></div></div>
+    <div className="table-wrap history-table"><table><thead><tr><th>N° documento</th><th>Proveedor</th><th>Emisión</th><th>Valor del documento</th><th>Categoría</th><th>Archivo</th></tr></thead>
+      <tbody>{invoices.map(invoice => <tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong></td><td>{invoice.supplierName}</td><td>{dateLabel(invoice.issueDate || '')}</td><td>{money(Number(invoice.total || 0), invoice.currency || 'COP')}</td><td>{invoice.category || '—'}</td><td>{invoice.storedFileName ? <a href={`/api/invoices/${encodeURIComponent(invoice.id)}/file`} target="_blank" rel="noreferrer">{invoice.originalFileName || 'Abrir archivo'}</a> : '—'}</td></tr>)}</tbody>
+    </table></div>
+  </section>;
+}
+
+function Payments({ payments, historicalInvoices, initialStatus, create, openPayment, openWorkbook }: { payments: PaymentRecord[]; historicalInvoices: HistoricalInvoice[]; initialStatus: string; create: () => void; openPayment: (i: PaymentRecord) => void; openWorkbook: () => void }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState(initialStatus);
   const [provider, setProvider] = useState('');
@@ -158,6 +173,7 @@ function Payments({ payments, initialStatus, create, openPayment, openWorkbook }
     </div>
     <div className="filter-chips">{reviewStates.map(s => <button className={status === s ? 'selected' : ''} onClick={() => setStatus(status === s ? '' : s)} key={s}><i className={statusClass[s]}/>{s} <b>{payments.filter(i => i.status === s).length}</b></button>)}</div>
     <section className="card invoice-list"><div className="list-title"><div><h2>Pagos comprobados</h2><p>{shown.length} resultados</p></div><button className="secondary" onClick={() => { setSearch(''); setStatus(''); setProvider(''); }}>Limpiar filtros</button></div><PaymentTable payments={shown} openPayment={openPayment}/></section>
+    <HistoricalInvoices invoices={historicalInvoices}/>
   </>;
 }
 
@@ -477,6 +493,7 @@ export default function App() {
     return requested === 'settings' || requested === 'workbook' ? requested : 'dashboard';
   });
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [historicalInvoices, setHistoricalInvoices] = useState<HistoricalInvoice[]>([]);
   const [menu, setMenu] = useState(false);
   const [notices, setNotices] = useState(false);
   const [selected, setSelected] = useState<PaymentRecord | null>(null);
@@ -487,7 +504,11 @@ export default function App() {
     fetch('/api/payments').then(response => response.ok ? response.json() : []).then((records: any[]) => {
       setPayments(records.map(paymentFromApi));
     }).catch(() => { /* La pantalla puede abrirse aun si el backend local no está activo. */ });
+    fetch('/api/invoices').then(response => response.ok ? response.json() : []).then((records: HistoricalInvoice[]) => {
+      setHistoricalInvoices(records);
+    }).catch(() => { /* El histórico puede cargarse cuando la API vuelva a estar disponible. */ });
   }, []);
+  const reviewCount = payments.filter(payment => payment.status !== 'Aprobada').length;
   const meta: Record<Page, [string,string]> = {
     dashboard: ['Dashboard','Panorama general de los pagos comprobados'],
     invoices: ['Pagos','Consulta los comprobantes recibidos de tus proveedores'],
@@ -513,12 +534,12 @@ export default function App() {
     }).catch(() => {});
   };
   return <div className="app-shell">
-    <Sidebar page={page} setPage={setPage} open={menu} close={() => setMenu(false)}/>
-    <main><Header title={meta[page][0]} subtitle={meta[page][1]} onMenu={() => setMenu(true)} onNotices={() => setNotices(!notices)}/>
-      {notices && <div className="notices-pop"><div className="section-head"><h2>Notificaciones</h2><button onClick={() => setNotices(false)}><Icon name="close"/></button></div><button onClick={() => {setNotices(false);setPage('alerts')}}><span className="alert-icon amber"><Icon name="bell"/></span><span><strong>{payments.filter(payment => payment.status !== 'Aprobada').length} comprobantes por revisar</strong><small>Confirma proveedor, fecha y valor</small></span></button><button onClick={() => {setNotices(false);setPage('reports')}}><span className="alert-icon green"><Icon name="check"/></span><span><strong>Reporte anual de pagos</strong><small>Consulta los pagos comprobados</small></span></button></div>}
+    <Sidebar page={page} setPage={setPage} open={menu} close={() => setMenu(false)} reviewCount={reviewCount}/>
+    <main><Header title={meta[page][0]} subtitle={meta[page][1]} onMenu={() => setMenu(true)} onNotices={() => setNotices(!notices)} reviewCount={reviewCount}/>
+      {notices && <div className="notices-pop"><div className="section-head"><h2>Notificaciones</h2><button onClick={() => setNotices(false)}><Icon name="close"/></button></div><button onClick={() => {setNotices(false);setPage('alerts')}}><span className="alert-icon amber"><Icon name="bell"/></span><span><strong>{reviewCount} comprobantes por revisar</strong><small>Confirma proveedor, fecha y valor</small></span></button><button onClick={() => {setNotices(false);setPage('reports')}}><span className="alert-icon green"><Icon name="check"/></span><span><strong>Reporte anual de pagos</strong><small>Consulta los pagos comprobados</small></span></button></div>}
       <div className="content">
-        {page === 'dashboard' && <Dashboard payments={payments} goInvoices={goInvoices} openPayment={setSelected}/>}
-        {page === 'invoices' && <Payments key={initialStatus} payments={payments} initialStatus={initialStatus} create={() => setPage('create')} openPayment={setSelected} openWorkbook={() => setPage('workbook')}/>}
+        {page === 'dashboard' && <Dashboard payments={payments} historicalInvoices={historicalInvoices} goInvoices={goInvoices} openPayment={setSelected}/>}
+        {page === 'invoices' && <Payments key={initialStatus} payments={payments} historicalInvoices={historicalInvoices} initialStatus={initialStatus} create={() => setPage('create')} openPayment={setSelected} openWorkbook={() => setPage('workbook')}/>}
         {page === 'create' && <CreatePayment key={emailDraft?.sourceRef || 'upload'} initialDraft={emailDraft} save={save} cancel={() => {setPage('invoices');setEmailDraft(null)}}/>}
         {page === 'alerts' && <Alerts payments={payments} openPayment={setSelected}/>}
         {page === 'reports' && <Reports payments={payments}/>}
