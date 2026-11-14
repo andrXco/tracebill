@@ -33,6 +33,8 @@ type GoogleSheetStatus = {
   connectedAt: string | null;
   workbookId: string | null;
   workbookUrl: string | null;
+  workbookKind: 'legacy' | 'payments_only';
+  previousWorkbookUrl: string | null;
   lastSyncAt: string | null;
   lastError: string | null;
 };
@@ -66,6 +68,7 @@ export function InvoiceWorkbook({
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -102,6 +105,23 @@ export function InvoiceWorkbook({
     }
   };
 
+  const createNewWorkbook = async () => {
+    setError('');
+    setNotice('');
+    setCreating(true);
+    try {
+      const response = await fetch('/api/integrations/spreadsheets/google/workbook', { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo crear el libro S1.');
+      await refreshStatus();
+      setNotice('Se creó un libro S1 independiente. El libro anterior permanece en Google Drive.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo crear el libro S1.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     const params = new URLSearchParams(window.location.search);
@@ -118,8 +138,7 @@ export function InvoiceWorkbook({
       try {
         const current = await refreshStatus();
         if (cancelled) return;
-        // Synchronize on entry so legacy workbooks gain the report and chart tabs before the user opens them.
-        if (current.providers.google?.connected) await sync(initialPaymentId);
+        if (current.providers.google?.connected && current.providers.google.workbookKind === 'payments_only' && initialPaymentId) await sync(initialPaymentId);
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : 'No se pudo consultar Google Sheets.');
       } finally {
@@ -166,8 +185,9 @@ export function InvoiceWorkbook({
     </> : <>
       <div className="cloud-workbook-toolbar">
         <div className="cloud-provider-tabs"><span className="active"><span className="cloud-sheet-icon"><img src="/excel-workbook.png" alt="" /></span>Pagos</span></div>
-        <div className="cloud-workbook-actions"><button className="secondary" disabled={syncing} onClick={() => sync()}>{syncing ? 'Actualizando…' : 'Actualizar libro'}</button></div>
+        <div className="cloud-workbook-actions">{google.workbookKind === 'legacy' && <button className="secondary" disabled={creating || syncing} onClick={createNewWorkbook}>{creating ? 'Creando libro…' : 'Crear libro S1 nuevo'}</button>}<button className="secondary" disabled={syncing || creating || google.workbookKind === 'legacy'} onClick={() => sync()}>{syncing ? 'Actualizando…' : 'Actualizar libro'}</button></div>
       </div>
+      {google.workbookKind === 'legacy' && <div className="cloud-workbook-explainer"><strong>Este libro contiene pestañas anteriores.</strong><p>Crea un libro S1 independiente para registrar únicamente los pagos comprobados. El libro actual permanecerá en Google Drive.</p></div>}
       {google.workbookUrl && <div className="cloud-provider-view">
         <div className="cloud-provider-meta"><span><strong>{google.name}</strong><small>{google.email || 'Cuenta conectada'} · última sincronización: {formatTimestamp(google.lastSyncAt)}</small></span><button className="link" onClick={disconnect}>Desconectar</button></div>
         <div className="cloud-native-card google">
@@ -175,6 +195,7 @@ export function InvoiceWorkbook({
           <div><strong>Revisa tus pagos comprobados</strong><p>Consulta el registro de pagos y el resumen anual por mes, categoría y proveedor.</p><small>Elige el año que quieres revisar desde «Informe anual de pagos».</small></div>
           <a className="primary" href={google.workbookUrl} target="_blank" rel="noreferrer">Abrir libro</a>
         </div>
+        {google.previousWorkbookUrl && <a className="link" href={google.previousWorkbookUrl} target="_blank" rel="noreferrer">Abrir libro anterior</a>}
         {google.lastError && <p className="cloud-workbook-error" role="alert">Último error de sincronización: {google.lastError}</p>}
       </div>}
     </>}

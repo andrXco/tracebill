@@ -102,7 +102,7 @@ function Header({ title, subtitle, onMenu, onNotices, reviewCount }: { title: st
 }
 
 function Stats({ payments, onPick }: { payments: PaymentRecord[]; onPick?: (status: string) => void }) {
-  const items = [
+  const items: [string, string, number, string][] = [
     ['','Por revisar', payments.filter(payment => payment.status !== 'Aprobada').length, 'blue'],
     ['', 'Total pagado COP', payments.filter(payment => payment.currency === 'COP').reduce((sum, payment) => sum + payment.amount, 0), 'emerald'],
     ['', 'Proveedores', new Set(payments.map(payment => payment.supplierName)).size, 'cyan'],
@@ -244,10 +244,7 @@ function CreatePayment({ save, cancel, initialDraft }: { save: (payment: Payment
   const [processing, setProcessing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const update = (key: keyof Draft, value: any) => setForm(current => ({
-    ...current, [key]: value,
-    ...((key === 'taxes' || key === 'items') && current.fieldStates[key] ? { fieldStates: { ...current.fieldStates, [key]: { ...current.fieldStates[key], status: 'review' } } } : {}),
-  }));
+  const update = (key: keyof Draft, value: string) => setForm(current => ({ ...current, [key]: value }));
   const updateValue = (key: keyof Draft, value: any, fieldName?: string) => setForm(current => ({
     ...current, [key]: value,
     ...(fieldName && current.fieldStates[fieldName] ? { fieldStates: { ...current.fieldStates, [fieldName]: { ...current.fieldStates[fieldName], status: 'review' } } } : {}),

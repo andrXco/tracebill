@@ -247,7 +247,7 @@ function paymentReportGrid(year) {
       ? '=SUM(G10:G21)-SUM(J10:J14)'
       : `=SUMIFS('${ledgerSheet}'!$F$2:$F,'${ledgerSheet}'!$B$2:$B,">="&DATE($B$4,1,1),'${ledgerSheet}'!$B$2:$B,"<"&DATE($B$4+1,1,1),'${ledgerSheet}'!$G$2:$G,"COP",'${ledgerSheet}'!$H$2:$H,"${category}")`;
   });
-  grid[9][11] = `=QUERY('${ledgerSheet}'!B2:H,"select C, sum(F) where B >= "&DATE($B$4,1,1)&" and B < "&DATE($B$4+1,1,1)&" and G = 'COP' group by C label C 'Proveedor', sum(F) 'Total pagado'",0)`;
+  grid[9][11] = `=IFERROR(QUERY('${ledgerSheet}'!B2:H,"select C, sum(F) where B >= date '"&TEXT(DATE($B$4,1,1),"yyyy-mm-dd")&"' and B < date '"&TEXT(DATE($B$4+1,1,1),"yyyy-mm-dd")&"' and G = 'COP' group by C label C 'Proveedor', sum(F) 'Total pagado'",0),"")`;
   grid[27][8] = 'Moneda de referencia: COP. Los valores de otras monedas permanecen visibles en el registro.';
   return grid;
 }
@@ -308,9 +308,9 @@ function paymentChartRequests(reportId, chartsId) {
   const series = (startRowIndex, endRowIndex, startColumnIndex, endColumnIndex) => ({ series: chartData(reportId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex) });
   const green = { red: 0.08, green: 0.43, blue: 0.30 };
   return [
-    { addChart: { chart: { spec: { title: 'Pagos por mes (COP)', basicChart: { chartType: 'COLUMN', legendPosition: 'NO_LEGEND', headerCount: 0, domains: [domain(9, 21, 0, 1)], series: [{ ...series(9, 21, 6, 7).series, color: green }] } }, position: { overlayPosition: { anchorCell: { sheetId: chartsId, rowIndex: 2, columnIndex: 0 }, widthPixels: 620, heightPixels: 340 } } } } },
-    { addChart: { chart: { spec: { title: 'Pagos por categoría (COP)', basicChart: { chartType: 'BAR', legendPosition: 'NO_LEGEND', headerCount: 0, domains: [domain(9, 15, 8, 9)], series: [{ ...series(9, 15, 9, 10).series, color: green }] } }, position: { overlayPosition: { anchorCell: { sheetId: chartsId, rowIndex: 20, columnIndex: 0 }, widthPixels: 620, heightPixels: 340 } } } } },
-    { addChart: { chart: { spec: { title: 'Pagos por proveedor (COP)', basicChart: { chartType: 'BAR', legendPosition: 'NO_LEGEND', headerCount: 1, domains: [domain(9, 20, 11, 12)], series: [{ ...series(9, 20, 12, 13).series, color: green }] } }, position: { overlayPosition: { anchorCell: { sheetId: chartsId, rowIndex: 2, columnIndex: 8 }, widthPixels: 620, heightPixels: 340 } } } } },
+    { addChart: { chart: { spec: { title: 'Pagos por mes (COP)', basicChart: { chartType: 'COLUMN', legendPosition: 'NO_LEGEND', headerCount: 0, domains: [domain(9, 21, 0, 1)], series: [{ ...series(9, 21, 6, 7), color: green }] } }, position: { overlayPosition: { anchorCell: { sheetId: chartsId, rowIndex: 2, columnIndex: 0 }, widthPixels: 620, heightPixels: 340 } } } } },
+    { addChart: { chart: { spec: { title: 'Pagos por categoría (COP)', basicChart: { chartType: 'BAR', legendPosition: 'NO_LEGEND', headerCount: 0, domains: [domain(9, 15, 8, 9)], series: [{ ...series(9, 15, 9, 10), color: green }] } }, position: { overlayPosition: { anchorCell: { sheetId: chartsId, rowIndex: 20, columnIndex: 0 }, widthPixels: 620, heightPixels: 340 } } } } },
+    { addChart: { chart: { spec: { title: 'Pagos por proveedor (COP)', basicChart: { chartType: 'BAR', legendPosition: 'NO_LEGEND', headerCount: 0, domains: [domain(9, 20, 11, 12)], series: [{ ...series(9, 20, 12, 13), color: green }] } }, position: { overlayPosition: { anchorCell: { sheetId: chartsId, rowIndex: 2, columnIndex: 8 }, widthPixels: 620, heightPixels: 340 } } } } },
   ];
 }
 
@@ -365,11 +365,10 @@ async function googleSyncRows(accessToken, connection, sheetName, width, rows) {
   if (appends.length) await googleAppendValues(accessToken, connection.workbookId, `'${sheetName}'!A:${lastColumn}`, appends);
 }
 
-async function createGoogleWorkbook(accessToken, payments, invoices) {
+export async function createGoogleWorkbook(accessToken, payments) {
   const created = await googleRequest(accessToken, 'https://sheets.googleapis.com/v4/spreadsheets', 'POST', {
-    properties: { title: 'TraceBill - Pagos comprobados' },
+    properties: { title: 'TraceBill S1 - Pagos comprobados' },
     sheets: [
-      { properties: { title: historySheet, gridProperties: { frozenRowCount: 1 } } },
       { properties: { title: reportSheet, gridProperties: { hideGridlines: true, frozenRowCount: 9 } } },
       { properties: { title: ledgerSheet, gridProperties: { frozenRowCount: 1 } } },
       { properties: { title: chartsSheet, gridProperties: { hideGridlines: true } } },
@@ -377,35 +376,54 @@ async function createGoogleWorkbook(accessToken, payments, invoices) {
   });
   const sheets = created.sheets || [];
   const report = sheets.find(sheet => sheet.properties?.title === reportSheet);
-  const history = sheets.find(sheet => sheet.properties?.title === historySheet);
   const ledger = sheets.find(sheet => sheet.properties?.title === ledgerSheet);
   const charts = sheets.find(sheet => sheet.properties?.title === chartsSheet);
-  if (!created.spreadsheetId || !report?.properties?.sheetId || !history?.properties?.sheetId || !ledger?.properties?.sheetId || !charts?.properties?.sheetId) {
+  if (!created.spreadsheetId || report?.properties?.sheetId == null || ledger?.properties?.sheetId == null || charts?.properties?.sheetId == null) {
     throw new Error('Google creó el libro sin devolver todas las pestañas esperadas.');
   }
   await googleRequest(accessToken, `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(created.spreadsheetId)}:batchUpdate`, 'POST', {
     requests: [
-      ...tableFormatRequests(history.properties.sheetId, historyInvoiceHeaders.length),
-      ...historyInvoiceFormatRequests(history.properties.sheetId),
       ...tableFormatRequests(ledger.properties.sheetId, paymentHeaders.length),
       ...paymentLedgerFormatRequests(ledger.properties.sheetId),
       ...paymentReportFormatRequests(report.properties.sheetId),
       ...paymentChartsFormatRequests(charts.properties.sheetId),
     ],
   });
-  const historyLastColumn = String.fromCharCode(64 + historyInvoiceHeaders.length);
   const paymentLastColumn = String.fromCharCode(64 + paymentHeaders.length);
-  await googleWriteValues(accessToken, created.spreadsheetId, `'${historySheet}'!A1:${historyLastColumn}1`, [historyInvoiceHeaders]);
   await googleWriteValues(accessToken, created.spreadsheetId, `'${ledgerSheet}'!A1:${paymentLastColumn}1`, [paymentHeaders]);
-  const invoiceRows = jsonValues(invoices.map(historyInvoiceRow));
   const paymentRows = jsonValues(payments.map(paymentRow));
-  if (invoiceRows.length) await googleAppendValues(accessToken, created.spreadsheetId, `'${historySheet}'!A:${historyLastColumn}`, invoiceRows);
   if (paymentRows.length) await googleAppendValues(accessToken, created.spreadsheetId, `'${ledgerSheet}'!A:${paymentLastColumn}`, paymentRows);
   const year = new Date().getFullYear();
   await googleWriteFormulas(accessToken, created.spreadsheetId, `'${reportSheet}'!A1:M29`, paymentReportGrid(year));
   await googleWriteValues(accessToken, created.spreadsheetId, `'${chartsSheet}'!A1:M2`, [['ANÁLISIS DE PAGOS'], ['Tendencias de pagos comprobados por período, categoría y proveedor.']]);
   await googleRequest(accessToken, `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(created.spreadsheetId)}:batchUpdate`, 'POST', { requests: paymentChartRequests(report.properties.sheetId, charts.properties.sheetId) });
-  return { workbookId: created.spreadsheetId, workbookUrl: created.spreadsheetUrl, workbookMetadata: {} };
+  return { workbookId: created.spreadsheetId, workbookUrl: created.spreadsheetUrl, workbookMetadata: { kind: 'payments_only' } };
+}
+
+async function syncPaymentWorkbook(accessToken, connection, payments) {
+  const workbookUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(connection.workbookId)}`;
+  const workbook = await googleRequest(accessToken, `${workbookUrl}?fields=sheets(properties(sheetId,title),charts(chartId))`);
+  const sheets = workbook.sheets || [];
+  const ledger = sheets.find(sheet => sheet.properties?.title === ledgerSheet);
+  const report = sheets.find(sheet => sheet.properties?.title === reportSheet);
+  const charts = sheets.find(sheet => sheet.properties?.title === chartsSheet);
+  if (!ledger || !report || !charts) throw new Error('Al libro S1 le falta una pestaña de pagos. Crea un libro nuevo para recuperarla.');
+
+  const ledgerValues = await googleColumnValues(accessToken, connection.workbookId, ledgerSheet);
+  const lastColumn = String.fromCharCode(64 + paymentHeaders.length);
+  if (!ledgerValues.length || ledgerValues[0]?.[0] !== paymentHeaders[0]) {
+    await googleWriteValues(accessToken, connection.workbookId, `'${ledgerSheet}'!A1:${lastColumn}1`, [paymentHeaders]);
+  }
+  await googleSyncRows(accessToken, connection, ledgerSheet, paymentHeaders.length, jsonValues(payments.map(paymentRow)));
+  const yearRange = encodeURIComponent(`'${reportSheet}'!B4`);
+  const yearResponse = await googleRequest(accessToken, `${workbookUrl}/values/${yearRange}`);
+  const yearValue = Number(yearResponse.values?.[0]?.[0]);
+  const year = Number.isInteger(yearValue) && yearValue > 1900 ? yearValue : new Date().getFullYear();
+  await googleWriteFormulas(accessToken, connection.workbookId, `'${reportSheet}'!A1:M29`, paymentReportGrid(year));
+  if (!(charts.charts || []).length) {
+    await googleWriteValues(accessToken, connection.workbookId, `'${chartsSheet}'!A1:M2`, [['ANÁLISIS DE PAGOS'], ['Tendencias de pagos comprobados por período, categoría y proveedor.']]);
+    await googleRequest(accessToken, `${workbookUrl}:batchUpdate`, 'POST', { requests: paymentChartRequests(report.properties.sheetId, charts.properties.sheetId) });
+  }
 }
 
 export async function syncGooglePayments(accessToken, connection, payments, allPayments, allInvoices) {
@@ -511,6 +529,8 @@ function providerStatus(connection) {
     connectedAt: connection?.connectedAt || null,
     workbookId: connection?.workbookId || null,
     workbookUrl: connection?.workbookUrl || null,
+    workbookKind: connection?.workbookMetadata?.kind || 'legacy',
+    previousWorkbookUrl: connection?.workbookMetadata?.previousWorkbookUrl || null,
     lastSyncAt: connection?.lastSyncAt || null,
     lastError: connection?.lastError || null,
   };
@@ -556,7 +576,7 @@ async function callbackForGoogle(request, response, listInvoices, listPayments) 
     const sameConnectedAccount = existing && normalizeEmail(existing.email) === normalizeEmail(email);
     const workbook = sameConnectedAccount
       ? { workbookId: existing.workbookId, workbookUrl: existing.workbookUrl, workbookMetadata: existing.workbookMetadata }
-      : await createGoogleWorkbook(tokens.access_token, listPayments(), listInvoices());
+      : await createGoogleWorkbook(tokens.access_token, listPayments());
     saveSpreadsheetConnection({
       organizationId: organization,
       provider: GOOGLE,
@@ -605,6 +625,26 @@ export function createSpreadsheetIntegrationsRouter({ listInvoices, listPayments
 
   router.get('/google/callback', (request, response) => callbackForGoogle(request, response, listInvoices, listPayments));
 
+  router.post('/google/workbook', async (_request, response) => {
+    if (integrationUnavailable(response)) return;
+    const connection = getSpreadsheetConnection(organizationId(), GOOGLE);
+    if (!connection) return response.status(409).json({ error: 'Conecta primero Google Sheets.' });
+    if (connection.workbookMetadata?.kind === 'payments_only') return response.json(providerStatus(connection));
+    try {
+      const token = await googleAccessToken(connection);
+      const workbook = await createGoogleWorkbook(token, listPayments());
+      saveSpreadsheetConnection({
+        ...connection,
+        ...workbook,
+        workbookMetadata: { ...workbook.workbookMetadata, previousWorkbookUrl: connection.workbookUrl },
+      });
+      updateSpreadsheetSync(connection.organizationId, GOOGLE);
+      response.status(201).json(providerStatus(getSpreadsheetConnection(connection.organizationId, GOOGLE)));
+    } catch (error) {
+      response.status(502).json({ error: error.message || 'No se pudo crear el libro S1.' });
+    }
+  });
+
   router.post('/sync', async (request, response) => {
     if (integrationUnavailable(response)) return;
     const connection = getSpreadsheetConnection(organizationId(), GOOGLE);
@@ -618,7 +658,8 @@ export function createSpreadsheetIntegrationsRouter({ listInvoices, listPayments
       : allPayments;
     try {
       const token = await googleAccessToken(connection);
-      await syncGooglePayments(token, connection, payments, allPayments, listInvoices());
+      if (connection.workbookMetadata?.kind === 'payments_only') await syncPaymentWorkbook(token, connection, allPayments);
+      else await syncGooglePayments(token, connection, payments, allPayments, listInvoices());
       updateSpreadsheetSync(connection.organizationId, GOOGLE);
       response.json({ results: [{ provider: GOOGLE, ok: true, payments: payments.length }] });
     } catch (error) {

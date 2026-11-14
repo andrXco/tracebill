@@ -48,8 +48,9 @@ Las dos URI deben coincidir con las registradas en Google Cloud. Si abres TraceB
 2. Envía a ese buzón un correo con un comprobante de pago adjunto como PDF o XML. La demo busca mensajes recientes de Recibidos; también puedes pulsar **Sincronizar ahora**.
 3. En el adjunto, selecciona **Preparar comprobante**. Revisa proveedor, fecha y valor pagado; si el documento no trae fecha, TraceBill propone la recepción del correo.
 4. Pulsa **Registrar pago comprobado**. TraceBill guarda el pago revisado y abre la sección del libro.
-5. Si aún no está conectado, selecciona **Conectar Google Sheets** y autoriza el mismo Gmail. TraceBill crea **TraceBill - Pagos comprobados** en el Drive de esa cuenta, con registro, informe anual y gráficos. Al terminar, pulsa **Abrir libro** para mostrar el editor nativo.
-6. Registra otro comprobante y observa cómo TraceBill sincroniza el pago al libro conectado. Las facturas guardadas por versiones anteriores permanecen en la pestaña histórica y se excluyen del informe nuevo.
+5. Si aún no está conectado, selecciona **Conectar Google Sheets** y autoriza el mismo Gmail. TraceBill crea **TraceBill S1 - Pagos comprobados** en el Drive de esa cuenta, con registro, informe anual y gráficos.
+6. Si la conexión apunta a un libro anterior con pestañas de facturas, pulsa **Crear libro S1 nuevo**. TraceBill crea otro archivo solo para pagos y mantiene el anterior en Drive. Abre el nuevo libro desde **Abrir libro**.
+7. Registra otro comprobante y observa cómo TraceBill sincroniza el pago al libro nuevo. Las facturas anteriores permanecen en el histórico local y fuera del informe de pagos.
 
 El libro permite usar las funciones propias de Google Sheets. La sincronización va de TraceBill hacia Sheets: editar celdas en Google no modifica el registro local de TraceBill.
 

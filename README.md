@@ -27,7 +27,7 @@ Google ofrece uso estándar sin costo adicional para estas APIs. Para la prueba 
 
 La demo local guarda las autorizaciones cifradas en SQLite y usa la organización fija `local-demo`. Las rutas de Google se bloquean en producción hasta incorporar inicio de sesión y aislamiento por usuario/organización. El permiso de Gmail es de solo lectura. No compartas `.env` ni commits con credenciales.
 
-Las facturas guardadas por versiones anteriores permanecen disponibles en el histórico local y en la pestaña histórica del libro; no se suman a los nuevos reportes de pagos.
+Las facturas guardadas por versiones anteriores permanecen disponibles en el histórico local y en el libro anterior de Google Sheets. El libro S1 nuevo contiene solo pagos comprobados; las facturas históricas no se suman a sus reportes.
 
 `fixtures/` contiene datos sintéticos. No los uses como comprobantes contables ni como prueba de autorización DIAN.
 
@@ -49,7 +49,8 @@ Las facturas guardadas por versiones anteriores permanecen disponibles en el his
 - `DELETE /api/integrations/google/connection` — revoca y elimina la conexión local de Gmail.
 - `GET /api/integrations/spreadsheets/status` — estado del libro nativo de Google Sheets.
 - `GET /api/integrations/spreadsheets/google/start` y `/callback` — autorización OAuth y creación del libro en Drive.
-- `POST /api/integrations/spreadsheets/sync` — sincroniza pagos comprobados y mantiene las facturas anteriores en su pestaña histórica.
+- `POST /api/integrations/spreadsheets/google/workbook` — crea un libro S1 independiente en la cuenta conectada y conserva el anterior en Drive.
+- `POST /api/integrations/spreadsheets/sync` — sincroniza pagos comprobados con el libro S1 conectado.
 - `DELETE /api/integrations/spreadsheets/google` — elimina la conexión local de Sheets.
 
 Para personalizar el directorio de datos, define `TRACEBILL_DATA_DIR` antes de iniciar el servidor. `API_PORT` cambia el puerto de la API.
