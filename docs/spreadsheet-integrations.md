@@ -45,11 +45,11 @@ Las dos URI deben coincidir con las registradas en Google Cloud. Si abres TraceB
 ## Grabar el recorrido completo
 
 1. Abre **Configuración → Integraciones → Conectar Gmail** y autoriza tu cuenta de prueba.
-2. Envía a ese buzón un correo con una factura de prueba adjunta como PDF o XML. La demo busca mensajes recientes de Recibidos; también puedes pulsar **Sincronizar ahora**.
-3. En el adjunto, selecciona **Preparar factura**. Revisa la extracción y completa lo que falte.
-4. Pulsa **Registrar factura**. TraceBill guarda la factura revisada y abre la sección del libro.
-5. Si aún no está conectado, selecciona **Conectar Google Sheets** y autoriza el mismo Gmail. TraceBill crea **TraceBill - Facturas** en el Drive de esa cuenta, con hojas de facturas y productos/servicios. Al terminar, pulsa **Abrir en Google Sheets** para mostrar el editor nativo.
-6. Registra otra factura y observa cómo TraceBill sincroniza los datos al libro conectado.
+2. Envía a ese buzón un correo con un comprobante de pago adjunto como PDF o XML. La demo busca mensajes recientes de Recibidos; también puedes pulsar **Sincronizar ahora**.
+3. En el adjunto, selecciona **Preparar comprobante**. Revisa proveedor, fecha y valor pagado; si el documento no trae fecha, TraceBill propone la recepción del correo.
+4. Pulsa **Registrar pago comprobado**. TraceBill guarda el pago revisado y abre la sección del libro.
+5. Si aún no está conectado, selecciona **Conectar Google Sheets** y autoriza el mismo Gmail. TraceBill crea **TraceBill - Pagos comprobados** en el Drive de esa cuenta, con registro, informe anual y gráficos. Al terminar, pulsa **Abrir libro** para mostrar el editor nativo.
+6. Registra otro comprobante y observa cómo TraceBill sincroniza el pago al libro conectado. Las facturas guardadas por versiones anteriores permanecen en la pestaña histórica y se excluyen del informe nuevo.
 
 El libro permite usar las funciones propias de Google Sheets. La sincronización va de TraceBill hacia Sheets: editar celdas en Google no modifica el registro local de TraceBill.
 
