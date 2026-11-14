@@ -65,7 +65,7 @@ function Sidebar({ page, setPage, open, close }: { page: Page; setPage: (p: Page
   return <>
     {open && <button className="scrim" onClick={close} aria-label="Cerrar menú" />}
     <aside className={open ? 'sidebar open' : 'sidebar'}>
-      <div className="brand"><span className="brand-mark"><img src="/favicon.svg" alt="" /></span><strong>TraceBill</strong></div>
+      <div className="brand"><span className="brand-mark"><img src="/favicon.svg" alt="" /></span><strong><span>Trace</span><span>Bill</span></strong></div>
       <nav>
         {nav.map(([id, icon, label]) => <button key={id} className={page === id || (page === 'create' && id === 'invoices') || (page === 'workbook' && id === 'invoices') ? 'active' : ''} onClick={() => { setPage(id); close(); }}>
           <Icon name={icon}/><span>{label}</span>{id === 'alerts' && <b className="badge">3</b>}
