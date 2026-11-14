@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import multer from 'multer';
-import { dataDir, listInvoices, saveInvoice, uploadDir } from './database.js';
+import { dataDir, getInvoice, listInvoices, saveInvoice, updateInvoice, uploadDir } from './database.js';
 import { extractInvoice } from './extractor.js';
 import { createSpreadsheetIntegrationsRouter } from './spreadsheet-integrations.js';
 import { createGoogleMailRouter, startGoogleMailSyncScheduler } from './google-mail.js';
@@ -50,6 +50,17 @@ app.post('/api/invoices', async (request, response, next) => {
     if (!String(payload.supplierName || '').trim()) return response.status(422).json({ error: 'El proveedor es obligatorio.' });
     const total = Number(payload.total);
     if (!Number.isFinite(total) || total < 0) return response.status(422).json({ error: 'El valor total debe ser un número válido.' });
+    const documentType = payload.documentType || 'invoice';
+    const paymentStatus = payload.paymentStatus || 'unpaid';
+    const amountPaid = Number(payload.amountPaid || 0);
+    if (!['invoice', 'receipt'].includes(documentType)) return response.status(422).json({ error: 'Tipo de documento no válido.' });
+    if (!['unpaid', 'partial', 'paid'].includes(paymentStatus)) return response.status(422).json({ error: 'Estado de pago no válido.' });
+    if (!Number.isFinite(amountPaid) || amountPaid < 0 || amountPaid > total
+      || (paymentStatus === 'unpaid' && amountPaid !== 0)
+      || (paymentStatus === 'partial' && (amountPaid <= 0 || amountPaid >= total))
+      || (paymentStatus === 'paid' && amountPaid !== total)) {
+      return response.status(422).json({ error: 'Revisa el valor pagado y el estado de pago seleccionado.' });
+    }
 
     let storedFileName = null;
     const sourceRef = String(payload.sourceRef || '');
@@ -99,6 +110,44 @@ async function findExtractedFile(sourceRef) {
 }
 
 app.get('/api/invoices', (_request, response) => response.json(listInvoices()));
+
+app.patch('/api/invoices/:id', (request, response) => {
+  const { status, paymentStatus, amountPaid, paymentMethod } = request.body || {};
+  if (status && !['Recibida', 'En revisión', 'Aprobada'].includes(status)) {
+    return response.status(422).json({ error: 'Estado de revisión no válido.' });
+  }
+  if (paymentStatus && !['unpaid', 'partial', 'paid'].includes(paymentStatus)) {
+    return response.status(422).json({ error: 'Estado de pago no válido.' });
+  }
+  if (amountPaid != null && (!Number.isFinite(Number(amountPaid)) || Number(amountPaid) < 0)) {
+    return response.status(422).json({ error: 'El valor pagado no es válido.' });
+  }
+  const current = getInvoice(request.params.id);
+  if (amountPaid != null && current && Number(amountPaid) > Number(current.total)) {
+    return response.status(422).json({ error: 'El valor pagado no puede superar el total de la factura.' });
+  }
+  const nextStatus = paymentStatus || current?.paymentStatus;
+  const nextAmount = amountPaid == null ? (nextStatus === 'paid' ? current?.total : nextStatus === 'unpaid' ? 0 : current?.amountPaid) : Number(amountPaid);
+  if (current && ((nextStatus === 'partial' && (nextAmount <= 0 || nextAmount >= current.total))
+    || (nextStatus === 'paid' && nextAmount !== current.total)
+    || (nextStatus === 'unpaid' && nextAmount !== 0))) {
+    return response.status(422).json({ error: 'El valor pagado debe coincidir con el estado de pago.' });
+  }
+  const invoice = updateInvoice(request.params.id, { status, paymentStatus, amountPaid: nextAmount, paymentMethod });
+  return invoice ? response.json(invoice) : response.status(404).json({ error: 'No encontramos esta factura.' });
+});
+
+app.get('/api/invoices/:id/file', async (request, response, next) => {
+  try {
+    const invoice = getInvoice(request.params.id);
+    if (!invoice?.storedFileName) return response.status(404).json({ error: 'Esta factura no tiene el archivo original guardado.' });
+    const filePath = path.join(uploadDir, path.basename(invoice.storedFileName));
+    const extension = path.extname(filePath).toLowerCase();
+    response.type(extension === '.pdf' ? 'application/pdf' : 'application/xml');
+    response.set('Content-Disposition', `inline; filename="${path.basename(invoice.originalFileName || filePath).replace(/["\\\r\n]/g, '_')}"`);
+    return response.sendFile(filePath);
+  } catch (error) { next(error); }
+});
 
 app.use((error, _request, response, _next) => {
   console.error(error);

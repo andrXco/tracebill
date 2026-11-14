@@ -1,45 +1,46 @@
 .connected-workbook{display:flex;flex-direction:column;gap:18px;max-width:1180px;margin:0 auto}
 .cloud-workbook-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:18px}
 .cloud-workbook-heading h2{margin:5px 0;color:#263347;font-size:21px}
-.cloud-workbook-heading p,.cloud-workbook-explainer p{color:#7e899b;font-size:11px;line-height:1.55}
+.cloud-workbook-heading p,.cloud-workbook-explainer p{color:#7e899b;font-size:13px;line-height:1.55}
 .cloud-workbook-heading .secondary{white-space:nowrap}
-.cloud-workbook-error,.cloud-workbook-notice{padding:10px 12px;border:1px solid;border-radius:7px;font-size:10px;line-height:1.5}
+.cloud-workbook-error,.cloud-workbook-notice{padding:10px 12px;border:1px solid;border-radius:7px;font-size:12px;line-height:1.5}
 .cloud-workbook-error{border-color:#f2cfd2;background:#fff4f4;color:#a82d39}
 .cloud-workbook-notice{border-color:#cfead9;background:#effaf3;color:#197449}
-.cloud-workbook-loading,.cloud-workbook-empty{padding:22px;border:1px solid #e5e9f1;border-radius:10px;background:#fff;color:#737e90;font-size:11px}
+.cloud-workbook-loading,.cloud-workbook-empty{padding:22px;border:1px solid #e5e9f1;border-radius:10px;background:#fff;color:#737e90;font-size:13px}
 .cloud-workbook-empty strong{display:block;margin-bottom:5px;color:#374357}
 .cloud-workbook-explainer{padding:16px 18px;border:1px solid #dce7f4;border-radius:10px;background:#f7faff;color:#34445d}
 .cloud-workbook-explainer strong{font-size:12px}
 .cloud-workbook-explainer p{margin-top:5px}
-.cloud-workbook-explainer small,.cloud-workbook-setup{display:block;margin-top:10px;color:#7e899b;font-size:9px;line-height:1.5}
-.cloud-workbook-setup code{padding:2px 5px;border-radius:4px;background:#edf1f6;color:#435168;font-size:9px}
+.cloud-workbook-explainer small,.cloud-workbook-setup{display:block;margin-top:10px;color:#7e899b;font-size:11px;line-height:1.5}
+.cloud-workbook-setup code{padding:2px 5px;border-radius:4px;background:#edf1f6;color:#435168;font-size:11px}
 .cloud-provider-card{display:flex;align-items:center;gap:12px;min-width:0;padding:17px;border:1px solid #e2e7ef;border-radius:10px;background:#fff}
 .cloud-sheet-icon{display:grid;width:40px;height:40px;place-items:center;flex:none;border:1px solid #e6eaf0;border-radius:9px;background:#fff}
-.cloud-sheet-icon .google-g{font-size:25px}
+.cloud-sheet-icon img{width:32px;height:26px;object-fit:contain}
 .cloud-provider-copy{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0}
-.cloud-provider-copy strong{color:#344055;font-size:11px}
-.cloud-provider-copy p,.cloud-provider-copy small{color:#8993a3;font-size:9px;line-height:1.4;overflow-wrap:anywhere}
+.cloud-provider-copy strong{color:#344055;font-size:13px}
+.cloud-provider-copy p,.cloud-provider-copy small{color:#8993a3;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
 .cloud-provider-copy small{color:#a36511}
 .cloud-provider-card .primary{flex:none;white-space:nowrap}
+.workbook-button-icon{width:19px;height:15px;object-fit:contain}
 .cloud-workbook-toolbar{display:flex;justify-content:space-between;align-items:center;gap:14px;border-bottom:1px solid #e5e9f1}
 .cloud-provider-tabs{display:flex;align-items:center;gap:4px}
-.cloud-provider-tabs>span{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:2px solid #16834d;color:#167b48;font-size:10px;font-weight:600}
+.cloud-provider-tabs>span{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:2px solid #16834d;color:#167b48;font-size:12px;font-weight:600}
 .cloud-provider-tabs .cloud-sheet-icon{width:28px;height:28px;border:0;background:transparent}
-.cloud-provider-tabs .google-g{font-size:20px}
+.cloud-provider-tabs .cloud-sheet-icon img{width:28px;height:22px}
 .cloud-workbook-actions{display:flex;align-items:center;gap:8px}
 .cloud-provider-view{display:flex;flex-direction:column;gap:14px}
 .cloud-provider-meta{display:flex;justify-content:space-between;align-items:center;gap:14px}
 .cloud-provider-meta>span{display:flex;flex-direction:column;gap:4px}
-.cloud-provider-meta strong{color:#344055;font-size:11px}
-.cloud-provider-meta small{color:#8993a3;font-size:9px}
-.cloud-provider-meta .link{padding:6px;border:0;background:transparent;color:#2563eb;font-size:10px}
+.cloud-provider-meta strong{color:#344055;font-size:13px}
+.cloud-provider-meta small{color:#8993a3;font-size:11px}
+.cloud-provider-meta .link{padding:6px;border:0;background:transparent;color:#2563eb;font-size:12px}
 .cloud-native-card{display:flex;align-items:center;gap:15px;padding:22px;border:1px solid #dfe6ee;border-radius:11px;background:linear-gradient(130deg,#fff 15%,#f7fafc 100%)}
 .cloud-native-card .cloud-sheet-icon{width:52px;height:52px}
-.cloud-native-card .google-g{font-size:31px}
+.cloud-native-card .cloud-sheet-icon img{width:42px;height:34px}
 .cloud-native-card>div{display:flex;flex:1;flex-direction:column;gap:5px;min-width:0}
 .cloud-native-card strong{color:#2e3d52;font-size:13px}
-.cloud-native-card p{color:#657186;font-size:10px;line-height:1.5}
-.cloud-native-card small{color:#8993a3;font-size:9px;line-height:1.5}
+.cloud-native-card p{color:#657186;font-size:12px;line-height:1.5}
+.cloud-native-card small{color:#8993a3;font-size:11px;line-height:1.5}
 .cloud-native-card .primary{flex:none;white-space:nowrap}
-.cloud-workbook-footnote{padding:11px 13px;border:1px solid #e7ebf1;border-radius:7px;background:#fafbfd;color:#7e899a;font-size:9px;line-height:1.55}
+.cloud-workbook-footnote{padding:11px 13px;border:1px solid #e7ebf1;border-radius:7px;background:#fafbfd;color:#7e899a;font-size:11px;line-height:1.55}
 @media(max-width:760px){.cloud-workbook-heading{align-items:stretch;flex-direction:column}.cloud-workbook-heading .secondary{align-self:flex-start}.cloud-provider-card{flex-wrap:wrap}.cloud-provider-card .primary{width:100%;justify-content:center}.cloud-workbook-toolbar{align-items:stretch;flex-direction:column;padding-bottom:10px}.cloud-provider-tabs{overflow-x:auto}.cloud-workbook-actions{justify-content:flex-end}.cloud-native-card{align-items:flex-start;flex-wrap:wrap}.cloud-native-card>div{flex-basis:calc(100% - 70px)}.cloud-native-card .primary{width:100%;justify-content:center}}

@@ -13,6 +13,7 @@ type Draft = {
   fieldStates: Record<string, { status: 'extracted' | 'missing' | 'review'; source?: string | null }>;
   sourceType: string; sourceRef: string; originalFileName: string; extractionNotes: string[];
   sourceEmail: string; sourceSubject: string; sourceMessageId: string; sourceAttachmentId: string;
+  documentType: string; paymentStatus: string; amountPaid: string; paymentMethod: string;
 };
 type GmailAttachment = { id: string; name: string; mimeType: string; size: number };
 type ArchiveEntry = { index: number; name: string; size: number; extension: string };
@@ -20,16 +21,7 @@ type AttachmentDialogState = { message: GmailMessage; attachment: GmailAttachmen
 type GmailMessage = { id: string; threadId: string; sender: string; subject: string; receivedAt: string; snippet: string; attachments: GmailAttachment[] };
 type GoogleStatus = { configured: boolean; missing: string[]; connected: boolean; email: string | null; connectedAt: string | null; messages: GmailMessage[] };
 
-const invoicesSeed: Invoice[] = [
-  { id: 'FV-2024-001', provider: 'Sistemas Tecno S.A.', received: '18 Jun 2024', due: '28 Jun 2024', amount: 4800000, owner: 'Laura Gómez', status: 'Aprobada', category: 'Tecnología' },
-  { id: 'FV-2024-002', provider: 'Office Pro Ltda.', received: '18 Jun 2024', due: '15 Jun 2024', amount: 1250000, owner: 'Carlos Ruiz', status: 'Vencida', category: 'Suministros' },
-  { id: 'FV-2024-003', provider: 'CloudServ Inc.', received: '20 Jun 2024', due: '01 Jul 2024', amount: 8900000, owner: 'Laura Gómez', status: 'En revisión', category: 'Tecnología' },
-  { id: 'FV-2024-004', provider: 'Papelería Nacional', received: '21 Jun 2024', due: '03 Jul 2024', amount: 640000, owner: 'María López', status: 'Pendiente', category: 'Suministros' },
-  { id: 'FV-2024-005', provider: 'Transportes Ágil', received: '22 Jun 2024', due: '29 Jun 2024', amount: 2100000, owner: 'Ana Herrera', status: 'Recibida', category: 'Logística' },
-  { id: 'FV-2024-006', provider: 'Suministros Tech', received: '23 Jun 2024', due: '05 Jul 2024', amount: 3450000, owner: 'Carlos Ruiz', status: 'Pendiente', category: 'Tecnología' },
-  { id: 'FV-2024-007', provider: 'Servicios Global Co.', received: '24 Jun 2024', due: '27 Jun 2024', amount: 6300000, owner: 'Laura Gómez', status: 'Pagada', category: 'Servicios' },
-  { id: 'FV-2024-008', provider: 'Logística Norte', received: '24 Jun 2024', due: '04 Jul 2024', amount: 980000, owner: 'María López', status: 'En revisión', category: 'Logística' },
-];
+const reviewStates = ['Recibida', 'En revisión', 'Aprobada'];
 
 const nav = [
   ['dashboard', 'grid', 'Dashboard'], ['invoices', 'file', 'Facturas'], ['alerts', 'bell', 'Alertas'],
@@ -73,7 +65,7 @@ function Sidebar({ page, setPage, open, close }: { page: Page; setPage: (p: Page
   return <>
     {open && <button className="scrim" onClick={close} aria-label="Cerrar menú" />}
     <aside className={open ? 'sidebar open' : 'sidebar'}>
-      <div className="brand"><span className="brand-mark"><Icon name="file" size={19}/></span><strong>TraceBill</strong></div>
+      <div className="brand"><span className="brand-mark"><img src="/favicon.svg" alt="" /></span><strong><span>Trace</span><span>Bill</span></strong></div>
       <nav>
         {nav.map(([id, icon, label]) => <button key={id} className={page === id || (page === 'create' && id === 'invoices') || (page === 'workbook' && id === 'invoices') ? 'active' : ''} onClick={() => { setPage(id); close(); }}>
           <Icon name={icon}/><span>{label}</span>{id === 'alerts' && <b className="badge">3</b>}
@@ -90,38 +82,42 @@ function Header({ title, subtitle, onMenu, onNotices }: { title: string; subtitl
     <div className="page-title"><h1>{title}</h1><p>{subtitle}</p></div>
     <div className="top-actions">
       <button className="notice-btn" onClick={onNotices}><Icon name="bell"/><i /></button>
-      <div className="user-label"><div><strong>Laura Gómez</strong><small>Tecno Construcciones S.A.</small></div><span className="avatar">LG</span></div>
+      <div className="user-label"><div><strong>Laura Gómez</strong><small>TraceBill</small></div><span className="avatar">LG</span></div>
     </div>
   </header>;
 }
 
 function Stats({ invoices, onPick }: { invoices: Invoice[]; onPick?: (status: string) => void }) {
-  const items = [['Recibida','Recibidas'],['Pendiente','Pendientes'],['En revisión','En revisión'],['Aprobada','Aprobadas'],['Pagada','Pagadas'],['Vencida','Vencidas']];
-  return <div className="stats">{items.map(([key, label]) => {
-    const count = invoices.filter(i => i.status === key).length;
-    return <button className="stat-card" key={key} onClick={() => onPick?.(key)}>
-      <span className={`stat-icon ${statusClass[key]}`}><Icon name={key === 'Vencida' ? 'bell' : key === 'Pagada' || key === 'Aprobada' ? 'check' : 'file'} size={17}/></span>
-      <strong>{count}</strong><span>{label}</span><small>{key === 'Aprobada' ? '+12% este mes' : 'Ver facturas'}</small>
+  const balance = (invoice: Invoice) => Math.max(0, invoice.amount - Number(invoice.amountPaid || 0));
+  const items = [
+    ['Recibida','Por revisar', invoices.filter(i => i.status === 'Recibida').length, 'blue'],
+    ['', 'Por pagar', invoices.filter(i => i.documentType !== 'receipt' && balance(i) > 0).length, 'amber'],
+    ['', 'Pagadas', invoices.filter(i => i.paymentStatus === 'paid').length, 'emerald'],
+    ['', 'Registradas', invoices.length, 'cyan'],
+  ];
+  return <div className="stats">{items.map(([key, label, count, tone]) => {
+    return <button className="stat-card" key={label} onClick={() => key && onPick?.(key)}>
+      <span className={`stat-icon ${tone}`}><Icon name={key === 'Pagada' ? 'check' : 'file'} size={17}/></span>
+      <strong>{count}</strong><span>{label}</span><small>{key ? 'Ver facturas' : 'En este libro'}</small>
     </button>;
   })}</div>;
 }
 
 function Dashboard({ invoices, goInvoices, openInvoice }: { invoices: Invoice[]; goInvoices: (status?: string) => void; openInvoice: (i: Invoice) => void }) {
-  const chart = [
-    ['Recibidas', 54, 'blue'], ['Pendientes', 40, 'amber'], ['En revisión', 31, 'cyan'],
-    ['Aprobadas', 68, 'green'], ['Pagadas', 92, 'emerald'], ['Vencidas', 18, 'red'],
-  ];
+  const chart = reviewStates.map((status, index) => [status, invoices.filter(invoice => invoice.status === status).length, ['blue', 'cyan', 'green'][index]]);
+  const peak = Math.max(1, ...chart.map(([, count]) => Number(count)));
+  const upcoming = invoices.filter(invoice => invoice.documentType !== 'receipt' && invoice.paymentStatus !== 'paid' && invoice.dueDate && invoice.dueDate >= new Date().toISOString().slice(0,10)).sort((a,b) => (a.dueDate || '').localeCompare(b.dueDate || '')).slice(0,3);
   return <>
     <Stats invoices={invoices} onPick={goInvoices}/>
     <div className="dashboard-grid">
-      <section className="card chart-card"><div className="section-head"><div><h2>Distribución por estado</h2><p>Estado actual de tus facturas</p></div><button className="ghost">Últimos 30 días</button></div>
-        <div className="bars">{chart.map(([name, h, color]) => <div className="bar-item" key={name}><b style={{height: `${h}%`}} className={String(color)} /><span>{name}</span></div>)}</div>
+      <section className="card chart-card"><div className="section-head"><div><h2>Distribución por estado de revisión</h2><p>Todas las facturas registradas</p></div></div>
+        <div className="bars">{chart.map(([name, count, color]) => <div className="bar-item" key={String(name)}><b style={{height: `${Number(count) ? Math.max(8, Number(count) / peak * 100) : 3}%`}} className={String(color)} title={`${count} facturas`} /><span>{name} ({count})</span></div>)}</div>
       </section>
-      <section className="card due-card"><div className="section-head"><div><h2>Próximas a vencer</h2><p>Requieren tu atención</p></div><button className="link" onClick={() => goInvoices('Pendiente')}>Ver todas</button></div>
-        {invoices.filter(i => i.status === 'Pendiente' || i.status === 'En revisión').slice(0,3).map((i, idx) =>
-          <button className="due-row" key={i.id} onClick={() => openInvoice(i)}><span className={`date-box ${idx === 0 ? 'urgent' : ''}`}><b>{i.due.split(' ')[0]}</b><small>{i.due.split(' ')[1]}</small></span><span><strong>{i.provider}</strong><small>{i.due}</small></span><span><b>{money(i.amount)}</b><Status value={i.status}/></span></button>
+      <section className="card due-card"><div className="section-head"><div><h2>Próximas a vencer</h2><p>Requieren tu atención</p></div><button className="link" onClick={() => goInvoices()}>Ver todas</button></div>
+        {upcoming.map((i, idx) =>
+          <button className="due-row" key={i.id} onClick={() => openInvoice(i)}><span className={`date-box ${idx === 0 ? 'urgent' : ''}`}><b>{(i.dueDate || '').slice(8,10)}</b><small>{(i.dueDate || '').slice(5,7)}</small></span><span><strong>{i.provider}</strong><small>{dateLabel(i.dueDate || '')}</small></span><span><b>{money(Math.max(0, i.amount - Number(i.amountPaid || 0)))}</b><Status value={i.paymentStatus === 'partial' ? 'Pago parcial' : 'Pendiente'}/></span></button>
         )}
-        <div className="callout"><Icon name="bell" size={15}/> 2 facturas vencen en los próximos 7 días</div>
+        {upcoming.length === 0 && <p className="empty-report">No tienes pagos próximos registrados.</p>}
       </section>
     </div>
     <section className="card recent"><div className="section-head"><div><h2>Facturas recientes</h2><p>Últimos movimientos registrados</p></div><button className="link" onClick={() => goInvoices()}>Ver todas <Icon name="arrow" size={14}/></button></div>
@@ -131,8 +127,8 @@ function Dashboard({ invoices, goInvoices, openInvoice }: { invoices: Invoice[];
 }
 
 function InvoiceTable({ invoices, openInvoice }: { invoices: Invoice[]; openInvoice: (i: Invoice) => void }) {
-  return <div className="table-wrap"><table><thead><tr><th>N° factura</th><th>Proveedor</th><th>Recepción</th><th>Vencimiento</th><th>Valor</th><th>Responsable</th><th>Estado</th><th /></tr></thead>
-    <tbody>{invoices.map(i => <tr key={i.id} onClick={() => openInvoice(i)}><td><button className="invoice-id">{i.id}</button></td><td><strong>{i.provider}</strong><small>{i.category}</small></td><td>{i.received}</td><td>{i.due}</td><td><strong>{money(i.amount)}</strong></td><td>{i.owner}</td><td><Status value={i.status}/></td><td><button className="row-arrow" aria-label="Ver detalle"><Icon name="arrow" size={16}/></button></td></tr>)}</tbody>
+  return <div className="table-wrap"><table><thead><tr><th>N° factura</th><th>Proveedor</th><th>Emisión</th><th>Vencimiento</th><th>Valor</th><th>Responsable</th><th>Revisión</th><th>Pago / saldo</th><th /></tr></thead>
+    <tbody>{invoices.map(i => <tr key={i.id} onClick={() => openInvoice(i)}><td><button className="invoice-id">{i.id}</button></td><td><strong>{i.provider}</strong><small>{i.category}</small></td><td>{i.received}</td><td>{i.paymentStatus === 'paid' ? '—' : i.due}</td><td><strong>{money(i.amount)}</strong></td><td>{i.owner}</td><td><Status value={i.status}/></td><td><strong>{i.paymentStatus === 'paid' ? 'Pagada' : i.paymentStatus === 'partial' ? 'Parcial' : 'Pendiente'}</strong><small>Saldo: {money(Math.max(0, i.amount - Number(i.amountPaid || 0)))}</small></td><td><button className="row-arrow" aria-label="Ver detalle"><Icon name="arrow" size={16}/></button></td></tr>)}</tbody>
   </table>{invoices.length === 0 && <div className="empty"><Icon name="search" size={28}/><strong>No encontramos facturas</strong><span>Prueba ajustando los filtros.</span></div>}</div>;
 }
 
@@ -147,12 +143,12 @@ function Invoices({ invoices, initialStatus, create, openInvoice, openWorkbook }
   return <>
     <div className="toolbar">
       <label className="search"><Icon name="search"/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar factura o proveedor..." /></label>
-      <select value={status} onChange={e => setStatus(e.target.value)}><option value="">Todos los estados</option>{Object.keys(statusClass).map(s => <option key={s}>{s}</option>)}</select>
+      <select value={status} onChange={e => setStatus(e.target.value)}><option value="">Todos los estados de revisión</option>{reviewStates.map(s => <option key={s}>{s}</option>)}</select>
       <select value={provider} onChange={e => setProvider(e.target.value)}><option value="">Todos los proveedores</option>{[...new Set(invoices.map(i => i.provider))].map(p => <option key={p}>{p}</option>)}</select>
-      <button className="secondary workbook-open-button" onClick={openWorkbook}><Icon name="file"/> Ver Google Sheets</button>
+      <button className="secondary workbook-open-button" onClick={openWorkbook}><img className="workbook-button-icon" src="/excel-workbook.png" alt="" /> Libro de compras</button>
       <button className="primary" onClick={create}><Icon name="plus"/> Registrar factura</button>
     </div>
-    <div className="filter-chips">{Object.keys(statusClass).map(s => <button className={status === s ? 'selected' : ''} onClick={() => setStatus(status === s ? '' : s)} key={s}><i className={statusClass[s]}/>{s} <b>{invoices.filter(i => i.status === s).length}</b></button>)}</div>
+    <div className="filter-chips">{reviewStates.map(s => <button className={status === s ? 'selected' : ''} onClick={() => setStatus(status === s ? '' : s)} key={s}><i className={statusClass[s]}/>{s} <b>{invoices.filter(i => i.status === s).length}</b></button>)}</div>
     <section className="card invoice-list"><div className="list-title"><div><h2>Listado de facturas</h2><p>{shown.length} resultados</p></div><button className="secondary" onClick={() => { setSearch(''); setStatus(''); setProvider(''); }}>Limpiar filtros</button></div><InvoiceTable invoices={shown} openInvoice={openInvoice}/></section>
   </>;
 }
@@ -173,6 +169,7 @@ function statusLabel(status?: string) {
 function invoiceFromApi(invoice: any): Invoice {
   return {
     id: invoice.invoiceNumber,
+    databaseId: invoice.id,
     provider: invoice.supplierName,
     received: dateLabel(invoice.issueDate),
     due: dateLabel(invoice.dueDate),
@@ -192,9 +189,15 @@ function invoiceFromApi(invoice: any): Invoice {
     taxes: invoice.taxes || [],
     items: invoice.items || [],
     owner: invoice.owner || 'Laura Gómez',
-    status: invoice.status || 'Pendiente',
+    status: invoice.status || 'Recibida',
+    documentType: invoice.documentType || 'invoice',
+    paymentStatus: invoice.paymentStatus || 'unpaid',
+    amountPaid: Number(invoice.amountPaid || 0),
+    paymentMethod: invoice.paymentMethod || null,
     category: invoice.category || 'Servicios',
     sourceEmail: invoice.sourceEmail || null,
+    sourceSubject: invoice.sourceSubject || null,
+    storedFileName: invoice.storedFileName || null,
   };
 }
 
@@ -203,6 +206,7 @@ const emptyDraft = (): Draft => ({
   currency: 'COP', subtotal: '', taxTotal: '', total: '', description: '', owner: 'Laura Gómez',
   category: 'Servicios', taxes: [], items: [], fieldStates: {}, sourceType: '', sourceRef: '',
   originalFileName: '', extractionNotes: [], sourceEmail: '', sourceSubject: '', sourceMessageId: '', sourceAttachmentId: '',
+  documentType: 'invoice', paymentStatus: 'unpaid', amountPaid: '0', paymentMethod: '',
 });
 
 function draftFromExtraction(result: any, fallbackName = ''): Draft {
@@ -256,7 +260,8 @@ function CreateInvoice({ save, cancel, initialDraft }: { save: (i: Invoice) => v
     try {
       const response = await fetch('/api/invoices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         ...form, total: Number(form.total), subtotal: form.subtotal === '' ? null : Number(form.subtotal),
-        taxTotal: form.taxTotal === '' ? null : Number(form.taxTotal), status: 'Pendiente',
+        taxTotal: form.taxTotal === '' ? null : Number(form.taxTotal), status: 'Recibida',
+        amountPaid: form.paymentStatus === 'paid' ? Number(form.total) : Number(form.amountPaid || 0),
       }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'No se pudo guardar la factura.');
@@ -289,6 +294,11 @@ function CreateInvoice({ save, cancel, initialDraft }: { save: (i: Invoice) => v
             <Field label="CUFE" status={fieldStatus('cufe')}><input value={form.cufe} onChange={e => updateValue('cufe', e.target.value, 'cufe')}/></Field>
             <Field label="Fecha de emisión" status={fieldStatus('issueDate')}><input type="date" value={form.issueDate} onChange={e => updateValue('issueDate', e.target.value, 'issueDate')}/></Field>
             <Field label="Fecha de vencimiento" status={fieldStatus('dueDate')}><input type="date" value={form.dueDate} onChange={e => updateValue('dueDate', e.target.value, 'dueDate')}/></Field>
+            <Field label="Tipo de documento"><select value={form.documentType} onChange={e => update('documentType', e.target.value)}><option value="invoice">Factura electrónica de compra</option><option value="receipt">Recibo o comprobante de pago</option></select></Field>
+            {form.documentType === 'receipt' && <p className="review-note field wide">Se guardará como soporte; no se sumará al saldo de facturas por pagar.</p>}
+            <Field label="Situación del pago"><select value={form.paymentStatus} onChange={e => { update('paymentStatus', e.target.value); if (e.target.value === 'paid') update('amountPaid', form.total); if (e.target.value === 'unpaid') update('amountPaid', '0'); }}><option value="unpaid">Pendiente de pago</option><option value="partial">Pago parcial</option><option value="paid">Pagada</option></select></Field>
+            {form.paymentStatus !== 'unpaid' && <Field label="Valor pagado"><input type="number" min="0" max={form.total || undefined} value={form.amountPaid} onChange={e => update('amountPaid', e.target.value)}/></Field>}
+            <Field label="Medio de pago"><select value={form.paymentMethod} onChange={e => update('paymentMethod', e.target.value)}><option value="">Sin especificar</option><option>Transferencia</option><option>Tarjeta</option><option>Efectivo</option><option>Otro</option></select></Field>
             <Field label="Subtotal" status={fieldStatus('subtotal')}><input type="number" value={form.subtotal} onChange={e => updateValue('subtotal', e.target.value, 'subtotal')}/></Field>
             <Field label="Impuestos" status={fieldStatus('taxTotal')}><input type="number" value={form.taxTotal} onChange={e => updateValue('taxTotal', e.target.value, 'taxTotal')}/></Field>
             <Field label="Valor total" status={fieldStatus('total')}><input type="number" value={form.total} onChange={e => updateValue('total', e.target.value, 'total')}/></Field>
@@ -305,7 +315,7 @@ function CreateInvoice({ save, cancel, initialDraft }: { save: (i: Invoice) => v
         </section>
       </div>
       <aside className="create-aside">
-        <section className="card summary"><div className="section-head"><h2>Resumen de revisión</h2><b>{form.sourceType ? `${Object.values(form.fieldStates).filter(x => x.status !== 'missing').length} campos leídos` : 'Sin procesar'}</b></div><dl><dt>N° Factura</dt><dd>{form.invoiceNumber || '—'}</dd><dt>Proveedor</dt><dd>{form.supplierName || '—'}</dd><dt>Vencimiento</dt><dd>{dateLabel(form.dueDate)}</dd><dt>Valor total</dt><dd className="accent">{form.total ? money(Number(form.total)) : '—'}</dd><dt>Estado inicial</dt><dd><Status value="Pendiente"/></dd></dl></section>
+        <section className="card summary"><div className="section-head"><h2>Resumen de revisión</h2><b>{form.sourceType ? `${Object.values(form.fieldStates).filter(x => x.status !== 'missing').length} campos leídos` : 'Sin procesar'}</b></div><dl><dt>N° Factura</dt><dd>{form.invoiceNumber || '—'}</dd><dt>Proveedor</dt><dd>{form.supplierName || '—'}</dd><dt>Vencimiento</dt><dd>{dateLabel(form.dueDate)}</dd><dt>Valor total</dt><dd className="accent">{form.total ? money(Number(form.total)) : '—'}</dd><dt>Revisión inicial</dt><dd><Status value="Recibida"/></dd><dt>Situación del pago</dt><dd>{form.paymentStatus === 'paid' ? 'Pagada' : form.paymentStatus === 'partial' ? 'Pago parcial' : 'Pendiente'}</dd><dt>Saldo estimado</dt><dd>{form.total ? money(Math.max(0, Number(form.total) - (form.paymentStatus === 'paid' ? Number(form.total) : Number(form.amountPaid || 0)))) : '—'}</dd></dl></section>
         <section className="card assignment"><h2>Asignación y seguimiento</h2><Field label="Responsable"><select value={form.owner} onChange={e => update('owner', e.target.value)}><option>Laura Gómez</option><option>Carlos Ruiz</option><option>María López</option></select></Field><Field label="Centro de costo"><select><option>Tecnología</option><option>Administración</option></select></Field>
           <h3>Requisitos de registro</h3>{[[!!form.sourceRef, 'Archivo adjunto'],[!!form.invoiceNumber, 'N° de factura completado'],[!!form.supplierName, 'Proveedor seleccionado'],[!!form.issueDate && !!form.total, 'Fechas y valor ingresados']].map(([ok, label]) => <p className={ok ? 'check-line' : 'check-line incomplete'} key={String(label)}><Icon name={ok ? 'check' : 'close'} size={13}/>{label}</p>)}
         </section>
@@ -321,22 +331,38 @@ function Field({ label, wide, status, children }: { label: string; wide?: boolea
 }
 
 function Alerts({ invoices, openInvoice }: { invoices: Invoice[]; openInvoice: (i: Invoice) => void }) {
-  const items = [
-    { title: 'Factura vencida', text: 'Office Pro Ltda. superó su fecha límite de pago.', tone: 'red', invoice: invoices[1], time: 'Hace 2 horas' },
-    { title: 'Vence en 3 días', text: 'Papelería Nacional requiere programación de pago.', tone: 'amber', invoice: invoices[3], time: 'Hace 5 horas' },
-    { title: 'Factura aprobada', text: 'La factura de Sistemas Tecno fue aprobada.', tone: 'green', invoice: invoices[0], time: 'Ayer' },
-  ];
+  const today = new Date().toISOString().slice(0, 10);
+  const items = invoices.filter(invoice => invoice.documentType !== 'receipt' && invoice.paymentStatus !== 'paid' && invoice.dueDate)
+    .map(invoice => ({ invoice, days: Math.ceil((new Date(`${invoice.dueDate}T12:00:00`).getTime() - new Date(`${today}T12:00:00`).getTime()) / 86400000) }))
+    .filter(item => item.days <= 7).map(({ invoice, days }) => ({
+      title: days < 0 ? 'Factura vencida' : days === 0 ? 'Vence hoy' : `Vence en ${days} ${days === 1 ? 'día' : 'días'}`,
+      text: `${invoice.provider} · saldo ${money(Math.max(0, invoice.amount - Number(invoice.amountPaid || 0)))}`,
+      tone: days < 0 ? 'red' : 'amber', invoice, time: dateLabel(invoice.dueDate || ''),
+    }));
   const [read, setRead] = useState<string[]>([]);
   return <div className="two-col"><section className="card alert-list"><div className="section-head"><div><h2>Centro de alertas</h2><p>Eventos que requieren seguimiento</p></div><button className="secondary" onClick={() => setRead(items.map(x => x.title))}>Marcar todas como leídas</button></div>
-    {items.map(x => <button className={`alert-item ${read.includes(x.title) ? 'is-read' : ''}`} key={x.title} onClick={() => { setRead([...read, x.title]); openInvoice(x.invoice); }}><span className={`alert-icon ${x.tone}`}><Icon name={x.tone === 'green' ? 'check' : 'bell'}/></span><span><strong>{x.title}</strong><p>{x.text}</p><small>{x.invoice.id} · {x.time}</small></span><Icon name="arrow"/></button>)}
+    {items.length ? items.map(x => <button className={`alert-item ${read.includes(x.invoice.id) ? 'is-read' : ''}`} key={x.invoice.id} onClick={() => { setRead([...read, x.invoice.id]); openInvoice(x.invoice); }}><span className={`alert-icon ${x.tone}`}><Icon name="bell"/></span><span><strong>{x.title}</strong><p>{x.text}</p><small>{x.invoice.id} · Vencimiento {x.time}</small></span><Icon name="arrow"/></button>) : <p className="empty-report">No hay pagos vencidos o próximos en los próximos 7 días.</p>}
   </section><section className="card preferences"><h2>Preferencias rápidas</h2><p>Elige qué notificaciones quieres recibir.</p>{['Facturas vencidas', 'Próximas a vencer', 'Cambios de estado', 'Resumen semanal'].map((x, i) => <label className="toggle-row" key={x}><span>{x}<small>{i < 2 ? 'Aviso inmediato' : 'Notificación en la plataforma'}</small></span><input type="checkbox" defaultChecked={i !== 3}/><i /></label>)}</section></div>;
 }
 
 function Reports({ invoices }: { invoices: Invoice[] }) {
-  const total = invoices.reduce((a, b) => a + b.amount, 0);
-  return <><div className="report-hero"><div><span className="eyebrow">RESUMEN FINANCIERO</span><h2>{money(total)}</h2><p>Valor total gestionado · 8 facturas</p></div><button className="secondary" onClick={() => alert('Reporte exportado correctamente')}><Icon name="download"/> Exportar reporte</button></div>
-    <div className="report-grid"><section className="card trend"><div className="section-head"><div><h2>Facturación mensual</h2><p>Valor procesado en los últimos 6 meses</p></div><select><option>2024</option><option>2023</option></select></div><div className="line-chart"><div className="chart-lines"/><svg viewBox="0 0 600 180" preserveAspectRatio="none"><defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2563eb" stopOpacity=".24"/><stop offset="1" stopColor="#2563eb" stopOpacity="0"/></linearGradient></defs><path d="M0 145 C75 120 110 135 170 90 S270 125 335 70 S430 95 490 45 S560 50 600 22 V180H0Z" fill="url(#area)"/><path d="M0 145 C75 120 110 135 170 90 S270 125 335 70 S430 95 490 45 S560 50 600 22" fill="none" stroke="#2563eb" strokeWidth="4"/></svg><div className="months"><span>Ene</span><span>Feb</span><span>Mar</span><span>Abr</span><span>May</span><span>Jun</span></div></div></section>
-    <section className="card categories"><h2>Gasto por categoría</h2><p>Distribución del valor total</p>{[['Tecnología',55],['Servicios',24],['Logística',13],['Suministros',8]].map(([x,n]) => <div className="progress" key={x}><span><b>{x}</b><strong>{n}%</strong></span><i><b style={{width:`${n}%`}}/></i></div>)}</section></div>
+  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const years = [...new Set(invoices.map(invoice => (invoice.issueDate || invoice.createdAt || '').slice(0, 4)).filter(value => /^\d{4}$/.test(value)))].sort().reverse();
+  const yearOptions = years.includes(year) ? years : [year, ...years];
+  const reportable = invoices.filter(invoice => invoice.documentType !== 'receipt');
+  const yearInvoices = reportable.filter(invoice => (invoice.issueDate || invoice.createdAt || '').startsWith(year));
+  const total = yearInvoices.reduce((sum, invoice) => sum + invoice.amount, 0);
+  const paid = yearInvoices.reduce((sum, invoice) => sum + Number(invoice.amountPaid || 0), 0);
+  const balance = Math.max(0, total - paid);
+  const monthly = Array.from({ length: 12 }, (_, month) => yearInvoices.filter(invoice => {
+    const date = invoice.issueDate || invoice.createdAt || '';
+    return Number(date.slice(5, 7)) === month + 1;
+  }).reduce((sum, invoice) => sum + invoice.amount, 0));
+  const maxMonthly = Math.max(1, ...monthly);
+  const byCategory = [...new Set(yearInvoices.map(invoice => invoice.category || 'Sin categoría'))].map(category => ({ category, amount: yearInvoices.filter(invoice => (invoice.category || 'Sin categoría') === category).reduce((sum, invoice) => sum + invoice.amount, 0) })).sort((a, b) => b.amount - a.amount);
+  return <><div className="report-hero"><div><span className="eyebrow">RESUMEN FINANCIERO · {year}</span><h2>{money(total)}</h2><p>{yearInvoices.length} facturas de compra · {money(paid)} pagado · {money(balance)} saldo</p></div><select aria-label="Año del reporte" value={year} onChange={event => setYear(event.target.value)}>{yearOptions.map(value => <option key={value}>{value}</option>)}</select></div>
+    <div className="report-grid"><section className="card trend"><div className="section-head"><div><h2>Compras por mes</h2><p>Según las fechas de emisión registradas</p></div></div><div className="bars report-bars">{monthly.map((amount, index) => <div className="bar-item" key={index}><b style={{height: `${Math.max(3, amount / maxMonthly * 100)}%`}} className="blue" title={money(amount)} /><span>{['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][index]}</span></div>)}</div>{yearInvoices.length === 0 && <p className="empty-report">Aún no hay facturas para {year}. Se mostrarán aquí cuando las registres.</p>}</section>
+    <section className="card categories"><h2>Gasto por categoría</h2><p>Distribución del valor total · {year}</p>{byCategory.length ? byCategory.map(({ category, amount }) => <div className="progress" key={category}><span><b>{category}</b><strong>{total ? Math.round(amount / total * 100) : 0}%</strong></span><i><b style={{width:`${total ? amount / total * 100 : 0}%`}}/></i></div>) : <p className="empty-report">Sin categorías para mostrar.</p>}</section></div>
   </>;
 }
 
@@ -363,7 +389,7 @@ function GoogleIntegration({ onImportAttachment }: { onImportAttachment: (draft:
         connected: 'Cuenta de Google conectada.', denied: 'Se canceló la autorización de Google.',
         invalid_state: 'La autorización venció o no se pudo validar. Intenta conectar de nuevo.',
         missing_refresh_token: 'Google no entregó acceso persistente. Desconecta TraceBill desde tu cuenta Google e inténtalo de nuevo.',
-        account_mismatch: 'Conecta Gmail y Google Sheets con el mismo correo Google.',
+        account_mismatch: 'Para registrar facturas en este libro, conecta Google Sheets con la misma cuenta que usas para Gmail.',
         oauth_failed: 'Google no pudo completar la conexión. Revisa la configuración OAuth del servidor.',
       };
       if (result === 'connected') setNotice(messages[result]);
@@ -438,7 +464,7 @@ function GoogleIntegration({ onImportAttachment }: { onImportAttachment: (draft:
     } finally { setImporting(''); }
   };
   return <div className="settings-content integration-content">
-    <div className="settings-heading"><span className="large-avatar google-avatar"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /></span><div><h2>Gmail</h2><p>Conecta el Gmail que recibe facturas. Usa esa misma cuenta al crear tu libro en Google Sheets.</p></div></div>
+    <div className="settings-heading"><span className="large-avatar google-avatar"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /></span><div><h2>Gmail</h2><p>Conecta el correo donde recibes tus facturas para revisarlas antes de registrarlas.</p></div></div>
     {error && <p className="form-error" role="alert">{error}</p>}{notice && <p className="google-notice" role="status"><Icon name="check" size={15}/>{notice}</p>}
     {loading ? <div className="google-loading">Consultando la conexión de Google…</div> : !status ? <section className="google-connect-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>Servidor de TraceBill no disponible</strong><small>No se pudo consultar el estado de la conexión.</small></div><span className="integration-disconnected">Sin respuesta</span></div><div className="google-setup-instructions"><p>Comprueba que la API local esté iniciada y vuelve a cargar esta sección. TraceBill no ha intentado conectar ninguna cuenta.</p></div></section> : !status.configured ? <section className="google-connect-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>Gmail</strong><small>El servidor aún no tiene credenciales OAuth de Google configuradas.</small></div><span className="integration-disconnected">No configurado</span></div><div className="google-setup-instructions"><strong>Para activar la conexión real:</strong><ol><li>Crea un cliente OAuth de tipo aplicación web en Google Cloud.</li><li>Registra la URL de retorno que usará TraceBill.</li><li>Agrega las credenciales y la clave de cifrado al archivo local <code>.env</code>.</li></ol><p>Variables pendientes: {status.missing.join(', ') || 'ninguna'}</p></div></section> : !status.connected ? <section className="google-connect-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>Gmail</strong><small>La autorización abrirá Google y solicitará permiso de solo lectura para Gmail.</small></div><span className="integration-disconnected">Desconectado</span></div><div className="google-connect-details"><div><Icon name="check" size={15}/><span>Se conectará la cuenta que elijas en Google</span></div><div><Icon name="check" size={15}/><span>TraceBill buscará PDF, XML y ZIP recientes en Recibidos</span></div><div><Icon name="check" size={15}/><span>Tú revisas los datos antes de registrar cada factura</span></div></div><a className="primary google-connect-button" href="/api/integrations/google/start"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" />Conectar Gmail</a></section> : <>
       <section className="google-connected-card"><div className="google-card-heading"><img className="gmail-logo" src="/gmail-logo.png" alt="Gmail" /><div><strong>{status.email}</strong><small>Cuenta de Gmail conectada a TraceBill</small></div><span className="integration-connected"><i/>Conectado</span></div><div className="google-connection-meta"><span><small>Proveedor</small><strong>Gmail</strong></span><span><small>Correos detectados</small><strong>{status.messages.length}</strong></span><span><small>Sincronización</small><strong>Automática cada 5 min</strong></span></div><div className="google-connected-actions"><button className="primary" onClick={sync} disabled={syncing}><Icon name="refresh"/>{syncing ? 'Sincronizando…' : 'Sincronizar ahora'}</button><button className="ghost" onClick={disconnect}>Desconectar</button><span>Solo lectura · No se envían ni modifican correos</span></div></section>
@@ -456,19 +482,23 @@ function Settings({ onImportAttachment }: { onImportAttachment: (draft: Draft) =
   const [saved, setSaved] = useState(false);
   return <section className="card settings-card"><div className="settings-tabs">{['Perfil','Empresa','Notificaciones','Integraciones'].map(x => <button className={tab === x ? 'active' : ''} onClick={() => {setTab(x);setSaved(false)}} key={x}>{x}</button>)}</div>
     {tab === 'Integraciones' ? <GoogleIntegration onImportAttachment={onImportAttachment}/> : <div className="settings-content"><div className="settings-heading"><span className="large-avatar">{tab.slice(0,2).toUpperCase()}</span><div><h2>{tab}</h2><p>Administra la información y preferencias de {tab.toLowerCase()}.</p></div></div>
-      <div className="form-grid">{tab === 'Perfil' ? <><Field label="Nombre completo"><input defaultValue="Laura Gómez"/></Field><Field label="Correo electrónico"><input defaultValue="laura.gomez@tecno.com"/></Field><Field label="Cargo"><input defaultValue="Administradora financiera"/></Field><Field label="Teléfono"><input defaultValue="+57 300 555 0182"/></Field></> : tab === 'Empresa' ? <><Field label="Razón social"><input defaultValue="Tecno Construcciones S.A.S."/></Field><Field label="NIT"><input defaultValue="901.456.789-2"/></Field><Field label="Ciudad"><input defaultValue="Bogotá, Colombia"/></Field><Field label="Moneda principal"><select><option>COP — Peso colombiano</option></select></Field></> : <><Field label="Canal principal"><select><option>Correo y plataforma</option><option>Solo plataforma</option></select></Field><Field label="Frecuencia"><select><option>Inmediata</option><option>Resumen diario</option></select></Field></>}</div>
+      <div className="form-grid">{tab === 'Perfil' ? <><Field label="Nombre completo"><input defaultValue="Laura Gómez"/></Field><Field label="Correo electrónico"><input defaultValue="laura.gomez@tecno.com"/></Field><Field label="Cargo"><input defaultValue="Administradora financiera"/></Field><Field label="Teléfono"><input defaultValue="+57 300 555 0182"/></Field></> : tab === 'Empresa' ? <><Field label="Razón social"><input defaultValue="TraceBill"/></Field><Field label="NIT"><input defaultValue="901.456.789-2"/></Field><Field label="Ciudad"><input defaultValue="Bogotá, Colombia"/></Field><Field label="Moneda principal"><select><option>COP — Peso colombiano</option></select></Field></> : <><Field label="Canal principal"><select><option>Correo y plataforma</option><option>Solo plataforma</option></select></Field><Field label="Frecuencia"><select><option>Inmediata</option><option>Resumen diario</option></select></Field></>}</div>
       <button className="primary settings-save" onClick={() => setSaved(true)}><Icon name="check"/>{saved ? 'Cambios guardados' : 'Guardar cambios'}</button>
     </div>}
   </section>;
 }
 
-function Drawer({ invoice, close, update }: { invoice: Invoice | null; close: () => void; update: (status: string) => void }) {
+function Drawer({ invoice, close, update }: { invoice: Invoice | null; close: () => void; update: (changes: Partial<Invoice>) => void }) {
   if (!invoice) return null;
+  const balance = Math.max(0, invoice.amount - Number(invoice.amountPaid || 0));
   return <><button className="drawer-scrim" onClick={close}/><aside className="drawer"><div className="drawer-head"><div><span className="eyebrow">DETALLE DE FACTURA</span><h2>{invoice.id}</h2></div><button className="icon-btn" onClick={close}><Icon name="close"/></button></div>
-    <div className="provider-block"><span className="company-mark">{invoice.provider.slice(0,2).toUpperCase()}</span><div><strong>{invoice.provider}</strong><span>{invoice.category}</span></div><Status value={invoice.status}/></div>
-    <dl className="detail-list"><dt>Valor total</dt><dd className="big">{money(invoice.amount)}</dd><dt>Fecha de recepción</dt><dd>{invoice.received}</dd><dt>Fecha de vencimiento</dt><dd>{invoice.due}</dd><dt>Responsable</dt><dd>{invoice.owner}</dd>{invoice.sourceEmail && <><dt>Correo de origen</dt><dd>{invoice.sourceEmail}</dd></>}</dl>
-    <div className="timeline"><h3>Trazabilidad</h3>{['Factura recibida','Datos validados',invoice.status].map((x,i) => <div className="timeline-row" key={x}><i className={i < 2 ? 'done' : ''}><Icon name="check" size={12}/></i><span><strong>{x}</strong><small>{i === 0 ? invoice.received : i === 1 ? 'Validación automática completada' : 'Estado actual'}</small></span></div>)}</div>
-    <div className="drawer-actions"><select value={invoice.status} onChange={e => update(e.target.value)}>{Object.keys(statusClass).map(s => <option key={s}>{s}</option>)}</select><button className="primary" onClick={() => update('Aprobada')}><Icon name="check"/> Aprobar factura</button></div>
+    <div className="provider-block"><span className="company-mark">{invoice.provider.slice(0,2).toUpperCase()}</span><div><strong>{invoice.provider}</strong><span>{invoice.documentType === 'receipt' ? 'Recibo o comprobante' : invoice.category}</span></div><Status value={invoice.status}/></div>
+    <dl className="detail-list"><dt>Documento</dt><dd>{invoice.documentType === 'receipt' ? 'Recibo / comprobante' : 'Factura electrónica de compra'}</dd><dt>Valor del documento</dt><dd className="big">{money(invoice.amount)}</dd><dt>Pagado</dt><dd>{money(Number(invoice.amountPaid || 0))}</dd><dt>Saldo pendiente</dt><dd>{money(balance)}</dd><dt>Fecha de emisión</dt><dd>{dateLabel(invoice.issueDate || '')}</dd>{invoice.paymentStatus !== 'paid' && invoice.dueDate && <><dt>Vencimiento</dt><dd>{dateLabel(invoice.dueDate)}</dd></>}<dt>Revisión</dt><dd>{invoice.status}</dd><dt>Pago</dt><dd>{invoice.paymentStatus === 'paid' ? 'Pagada' : invoice.paymentStatus === 'partial' ? 'Pago parcial' : 'Pendiente'}</dd><dt>Responsable</dt><dd>{invoice.owner}</dd>{invoice.supplierNit && <><dt>NIT proveedor</dt><dd>{invoice.supplierNit}</dd></>}{invoice.cufe && <><dt>CUFE</dt><dd className="cufe-value">{invoice.cufe}</dd></>}{invoice.sourceEmail && <><dt>Correo de origen</dt><dd>{invoice.sourceEmail}</dd></>}</dl>
+    {invoice.description && <section className="drawer-section"><h3>Concepto</h3><p>{invoice.description}</p></section>}
+    <section className="drawer-section"><h3>Detalle de compra</h3>{invoice.items?.length ? <div className="invoice-items-list">{invoice.items.map((item, index) => <article key={`${item.lineNumber}-${index}`}><strong>{item.description}</strong><span>{item.quantity ?? '—'} {item.unitCode || ''} × {item.unitPrice == null ? '—' : money(item.unitPrice)}</span><b>{item.subtotal == null ? '—' : money(item.subtotal)}</b>{item.taxes?.length ? <small>Impuestos: {item.taxes.map(tax => `${tax.name || 'Impuesto'} ${money(Number(tax.amount || 0))}`).join(' · ')}</small> : null}</article>)}</div> : <p className="document-xml-note">Este archivo no trae conceptos legibles para mostrar.</p>}</section>
+    {invoice.taxes?.length ? <section className="drawer-section"><h3>Impuestos</h3>{invoice.taxes.map((tax, index) => <p className="tax-summary" key={`${tax.name}-${index}`}>{tax.name}{tax.rate == null ? '' : ` · ${tax.rate}%`} <strong>{tax.amount == null ? '—' : money(tax.amount)}</strong></p>)}</section> : null}
+    <div className="timeline"><h3>Revisión de la factura</h3>{['Recibida','En revisión','Aprobada'].map((x,i) => <div className="timeline-row" key={x}><i className={reviewStates.indexOf(invoice.status) >= i ? 'done' : ''}><Icon name="check" size={12}/></i><span><strong>{x}</strong><small>{i === 0 ? invoice.received : i === 1 ? 'Verifica datos, valores y archivo' : 'Confirmación humana de la factura'}</small></span></div>)}</div>
+    <section className="drawer-actions"><div className="drawer-actions-heading"><h3>Seguimiento</h3><small>Actualiza la revisión y el pago cuando lo necesites.</small></div><div className="drawer-action-fields"><label>Revisión<select value={invoice.status} onChange={e => update({ status: e.target.value })}>{reviewStates.map(s => <option key={s}>{s}</option>)}</select></label><label>Pago<select value={invoice.paymentStatus || 'unpaid'} onChange={e => { const paymentStatus = e.target.value; let amountPaid = paymentStatus === 'paid' ? invoice.amount : paymentStatus === 'unpaid' ? 0 : Number(invoice.amountPaid || 0); if (paymentStatus === 'partial' && amountPaid <= 0) { const entered = window.prompt('¿Cuánto has pagado de esta factura?', ''); if (entered === null) return; amountPaid = Number(entered); } update({ paymentStatus, amountPaid }); }}><option value="unpaid">Pendiente</option><option value="partial">Parcial</option><option value="paid">Pagada</option></select></label>{invoice.paymentStatus === 'partial' && <label className="drawer-paid-input">Valor pagado<input type="number" min="0" max={invoice.amount} defaultValue={invoice.amountPaid || 0} onBlur={e => update({ amountPaid: Number(e.target.value) })}/></label>}</div></section>
   </aside></>;
 }
 
@@ -477,7 +507,7 @@ export default function App() {
     const requested = new URLSearchParams(window.location.search).get('page');
     return requested === 'settings' || requested === 'workbook' ? requested : 'dashboard';
   });
-  const [invoices, setInvoices] = useState(invoicesSeed);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [menu, setMenu] = useState(false);
   const [notices, setNotices] = useState(false);
   const [selected, setSelected] = useState<Invoice | null>(null);
@@ -487,8 +517,7 @@ export default function App() {
   useEffect(() => {
     fetch('/api/invoices').then(response => response.ok ? response.json() : []).then((records: any[]) => {
       const persisted = records.map(invoiceFromApi);
-      const persistedIds = new Set(persisted.map(invoice => invoice.id));
-      setInvoices([...persisted, ...invoicesSeed.filter(invoice => !persistedIds.has(invoice.id))]);
+      setInvoices(persisted);
     }).catch(() => { /* La pantalla puede abrirse aun si el backend local no está activo. */ });
   }, []);
   const meta: Record<Page, [string,string]> = {
@@ -498,15 +527,22 @@ export default function App() {
     alerts: ['Alertas','Mantente al día con vencimientos y cambios importantes'],
     reports: ['Reportes','Analiza el comportamiento financiero de tus facturas'],
     settings: ['Configuración','Personaliza tu cuenta y las preferencias de TraceBill'],
-    workbook: ['Libro de facturas','Consulta tus facturas en una hoja dentro de TraceBill'],
+    workbook: ['Libro de compras','Consulta facturas, pagos y gastos por período'],
   };
   const goInvoices = (status = '') => { setInitialStatus(status); setPage('invoices'); };
   const save = (invoice: Invoice) => { setInvoices(current => [invoice, ...current.filter(item => item.id !== invoice.id)]); setPage('workbook'); setInitialStatus(''); setSelected(null); setHighlightedInvoiceId(invoice.id); setEmailDraft(null); };
   const prepareEmailInvoice = (draft: Draft) => { setEmailDraft(draft); setPage('create'); };
-  const updateStatus = (status: string) => {
+  const updateStatus = async (changes: Partial<Invoice>) => {
     if (!selected) return;
-    const next = {...selected, status};
-    setInvoices(invoices.map(i => i.id === selected.id ? next : i)); setSelected(next);
+    const response = await fetch(`/api/invoices/${encodeURIComponent(selected.databaseId || selected.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes) });
+    const result = await response.json();
+    if (!response.ok) { window.alert(result.error || 'No se pudo actualizar la factura.'); return; }
+    const next = invoiceFromApi(result);
+    setInvoices(current => current.map(i => i.id === selected.id ? next : i)); setSelected(next);
+    void fetch('/api/integrations/spreadsheets/status').then(response => response.json()).then(status => {
+      if (!status.providers?.google?.connected) return;
+      return fetch('/api/integrations/spreadsheets/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ invoiceNumbers: [next.invoiceNumber || next.id] }) });
+    }).catch(() => {});
   };
   return <div className="app-shell">
     <Sidebar page={page} setPage={setPage} open={menu} close={() => setMenu(false)}/>
