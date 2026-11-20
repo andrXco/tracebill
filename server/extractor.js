@@ -19,6 +19,8 @@ const STATUS_FIELDS = [
   'currency', 'subtotal', 'taxTotal', 'total', 'taxes', 'items',
 ];
 
+const PAYMENT_FIELDS = ['paymentDate', 'paymentReference', 'paymentAmount', 'paymentMethod'];
+
 function scalar(value) {
   if (Array.isArray(value)) return scalar(value[0]);
   if (value && typeof value === 'object') return scalar(value['#text'] ?? value.__cdata ?? value.Description ?? '');
@@ -45,6 +47,14 @@ function collectKeyValues(value, key, result = []) {
     }
   }
   return result;
+}
+
+function firstXmlValue(value, keys) {
+  for (const key of keys) {
+    const found = collectKeyValues(value, key).map(scalar).find(Boolean);
+    if (found) return found;
+  }
+  return '';
 }
 
 function findInvoiceRoot(value) {
@@ -139,6 +149,8 @@ export function extractXml(xml) {
   const invoice = attachedInvoice(xml);
   const taxes = xmlTaxRows(invoice);
   const items = xmlLines(invoice);
+  const prepaidPayments = asArray(invoice.PrepaidPayment);
+  const prepaidAmounts = prepaidPayments.map(payment => numberValue(at(payment, 'PaidAmount'))).filter(value => value != null);
   const data = {
     invoiceNumber: at(invoice, 'ID'),
     supplierName: at(invoice, 'AccountingSupplierParty', 'Party', 'PartyLegalEntity', 'RegistrationName')
@@ -155,9 +167,41 @@ export function extractXml(xml) {
     taxTotal: numberValue(at(invoice, 'TaxTotal', 'TaxAmount')),
     total: numberValue(at(invoice, 'LegalMonetaryTotal', 'PayableAmount'))
       ?? numberValue(at(invoice, 'LegalMonetaryTotal', 'TaxInclusiveAmount')),
+    paymentDate: at(invoice, 'PaymentMeans', 'PaymentDate')
+      || at(invoice, 'PrepaidPayment', 'ReceivedDate')
+      || at(invoice, 'PrepaidPayment', 'PaidDate'),
+    paymentReference: at(invoice, 'PaymentMeans', 'PaymentID') || at(invoice, 'PrepaidPayment', 'ID'),
+    paymentAmount: prepaidAmounts.length ? prepaidAmounts.reduce((sum, amount) => sum + amount, 0) : null,
+    paymentMethod: at(invoice, 'PaymentMeans', 'PaymentMeansCode') || at(invoice, 'PaymentMeans', 'InstructionNote'),
     taxes,
     items,
     description: items.map((item) => item.description).filter(Boolean).join('; '),
+  };
+  data.fieldStates = fieldStates(data, 'xml');
+  return data;
+}
+
+function extractPaymentXml(xml) {
+  const parsed = xmlParser.parse(xml);
+  const paymentAmount = firstXmlValue(parsed, ['PaidAmount', 'PaymentAmount', 'TransactionAmount', 'InstructedAmount']);
+  const data = {
+    invoiceNumber: '',
+    supplierName: firstXmlValue(parsed, ['SupplierName', 'VendorName', 'CreditorName', 'PayeeName', 'RegistrationName']),
+    supplierNit: firstXmlValue(parsed, ['SupplierTaxID', 'CompanyID', 'TaxID']),
+    cufe: '',
+    issueDate: firstXmlValue(parsed, ['IssueDate']),
+    dueDate: '',
+    currency: firstXmlValue(parsed, ['DocumentCurrencyCode', 'CurrencyCode', '@_currencyID']),
+    subtotal: null,
+    taxTotal: null,
+    total: null,
+    paymentDate: firstXmlValue(parsed, ['PaymentDate', 'ReceivedDate', 'TransactionDate', 'IssueDate']),
+    paymentReference: firstXmlValue(parsed, ['PaymentID', 'TransactionID', 'ReceiptNumber', 'PaymentReference', 'Reference', 'ID']),
+    paymentAmount: paymentAmount ? moneyNumber(paymentAmount) : null,
+    paymentMethod: firstXmlValue(parsed, ['PaymentMeansCode', 'PaymentMethod', 'PaymentType', 'TransactionType']),
+    taxes: [],
+    items: [],
+    description: firstXmlValue(parsed, ['PaymentDescription', 'Description', 'Note']),
   };
   data.fieldStates = fieldStates(data, 'xml');
   return data;
@@ -232,11 +276,12 @@ function pdfLines(text) {
 
 export function extractPdfText(text, { ocr = false } = {}) {
   const cleaned = text.replace(/\u0000/g, '').replace(/[ \t]+/g, ' ');
+  const isPaymentProof = /comprobante\s+de\s+pago|recibo\s+de\s+pago|payment\s+receipt|transaction\s+receipt/i.test(cleaned);
   const numberMatch = cleaned.match(/(?:factura(?:\s+electr[oó]nica)?(?:\s+de\s+venta)?\s*(?:n(?:[úu]mero|[°ºo.]|o\.)?\s*)?|n[úu]mero\s+de\s+factura\s*[:#]?\s*)([A-Z]{0,5}[- ]?\d{2,}(?:[-/][A-Z0-9-]+)*)/i);
   const nitMatch = cleaned.match(/\b(?:NIT|RUT)\s*(?:del\s+proveedor)?\s*[:#]?\s*([\d.]{6,15}\s*-\s*[\dkK])\b/i)
     || cleaned.match(/\bNIT\s*[:#]?\s*([\d.]{6,15})\b/i);
   const cufeMatch = cleaned.match(/\b(?:CUFE|CUDE)\s*[:#]?\s*([a-f\d]{64,128})\b/i);
-  const nameMatch = cleaned.match(/(?:raz[oó]n\s+social|proveedor|vendedor|emisor)\s*[:\-]\s*([^\n\r]{3,100})/i);
+  const nameMatch = cleaned.match(/(?:raz[oó]n\s+social|proveedor|vendedor|emisor|comercio|beneficiario)\s*[:\-]\s*([^\n\r]{3,100})/i);
   const subtotal = labeledAmount(cleaned, ['subtotal', 'valor\\s+antes\\s+de\\s+impuestos', 'base\\s+gravable']);
   const rateMatch = cleaned.match(/\bIVA\s*(\d+(?:[.,]\d+)?)\s*%/i);
   const ivaRate = rateMatch ? moneyNumber(rateMatch[1]) : null;
@@ -260,11 +305,26 @@ export function extractPdfText(text, { ocr = false } = {}) {
     subtotal,
     taxTotal: labeledAmount(cleaned, ['total\\s+impuestos', 'impuestos\\s+totales']) ?? (iva ?? null),
     total: labeledAmount(cleaned, ['total\\s+a\\s+pagar', 'valor\\s+total', 'total\\s+factura', '\\bTOTAL\\b']),
+    paymentDate: pdfDate(cleaned, ['fecha\\s+(?:de\\s+)?pago', 'fecha\\s+de\\s+transacci[oó]n', 'fecha\\s+(?:del\\s+)?comprobante'])
+      || (isPaymentProof ? pdfDate(cleaned, ['fecha\\s+de\\s+emisi[oó]n', 'fecha\\s+factura', '\\bfecha\\b']) : ''),
+    paymentReference: cleaned.match(/(?:n(?:[úu]mero|[°ºo.]|o\.)?\s*(?:de\s*)?(?:comprobante|recibo|transacci[oó]n|referencia)|(?:comprobante|recibo|referencia)\s*(?:n(?:[°ºo.]|o\.)?\s*)?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{2,})/i)?.[1] ?? '',
+    paymentAmount: labeledAmount(cleaned, ['(?:valor|monto|total)\\s+(?:efectivamente\\s+)?pagado', 'importe\\s+pagado', 'valor\\s+de\\s+la\\s+transacci[oó]n', 'total\\s+de\\s+la\\s+transacci[oó]n'])
+      ?? labeledAmount(cleaned, ['total\\s+a\\s+pagar', 'valor\\s+total', 'total\\s+factura', '\\bTOTAL\\b']),
+    paymentMethod: cleaned.match(/(?:medio|forma|m[eé]todo)\s+de\s+pago\s*[:\-]?\s*([^\n\r]{2,60})/i)?.[1]?.trim() ?? '',
     taxes,
     items,
     description: items.map((item) => item.description).filter(Boolean).join('; '),
   };
   data.fieldStates = fieldStates(data, ocr ? 'pdf_ocr' : 'pdf_text');
+  const explicitPaymentAmount = labeledAmount(cleaned, ['(?:valor|monto|total)\\s+(?:efectivamente\\s+)?pagado', 'importe\\s+pagado', 'valor\\s+de\\s+la\\s+transacci[oó]n', 'total\\s+de\\s+la\\s+transacci[oó]n']);
+  for (const key of PAYMENT_FIELDS) {
+    const value = key === 'paymentAmount' ? (explicitPaymentAmount ?? data.total) : data[key];
+    data.fieldStates[key] = {
+      status: value !== null && value !== undefined && value !== '' ? 'review' : 'missing',
+      source: value !== null && value !== undefined && value !== '' ? (key === 'paymentAmount' && explicitPaymentAmount == null ? 'document_total' : (ocr ? 'pdf_ocr' : 'pdf_text')) : null,
+    };
+  }
+  data.paymentAmount = explicitPaymentAmount ?? data.total;
   return data;
 }
 
@@ -354,4 +414,49 @@ export async function extractInvoice(file, dataDir, options = {}) {
   }
   if (extension === '.pdf' || file.mimetype === 'application/pdf') return extractPdf(file.buffer, dataDir, options);
   throw new Error('Formato no compatible. Cargue un XML o PDF de factura.');
+}
+
+export async function extractPaymentProof(file, dataDir, options = {}) {
+  const extension = path.extname(file.originalname).toLowerCase();
+  let data;
+  if (extension === '.xml' || file.mimetype === 'application/xml' || file.mimetype === 'text/xml') {
+    const xml = file.buffer.toString('utf8');
+    try {
+      data = extractXml(xml);
+    } catch {
+      data = extractPaymentXml(xml);
+    }
+    data.sourceType = 'xml';
+    data.extractionNotes = [];
+  } else if (extension === '.pdf' || file.mimetype === 'application/pdf') {
+    data = await extractPdf(file.buffer, dataDir, options);
+  } else {
+    throw new Error('Formato no compatible. Cargue un comprobante PDF o XML.');
+  }
+  const paymentDate = data.paymentDate || '';
+  const paymentReference = data.paymentReference || data.invoiceNumber || '';
+  const paymentAmount = data.paymentAmount ?? data.total ?? null;
+  const fieldStates = { ...data.fieldStates };
+  for (const [key, value, fallbackSource] of [
+    ['paymentDate', paymentDate, data.paymentDate ? null : 'document_date'],
+    ['paymentReference', paymentReference, data.paymentReference ? null : (data.invoiceNumber ? 'document_number' : null)],
+    ['paymentAmount', paymentAmount, data.paymentAmount == null || data.fieldStates?.paymentAmount?.source === 'document_total' ? 'document_total' : null],
+  ]) {
+    fieldStates[key] = {
+      status: value !== null && value !== undefined && value !== '' ? 'review' : 'missing',
+      source: value !== null && value !== undefined && value !== '' ? fallbackSource || data.sourceType : null,
+    };
+  }
+  return { ...data, paymentDate, paymentReference, paymentAmount, fieldStates };
+}
+
+export function withReceivedDateFallback(extraction, receivedAt) {
+  if (extraction.paymentDate) return extraction;
+  const paymentDate = String(receivedAt || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)) return extraction;
+  return {
+    ...extraction,
+    paymentDate,
+    fieldStates: { ...extraction.fieldStates, paymentDate: { status: 'review', source: 'gmail_received_at' } },
+  };
 }

@@ -7,8 +7,8 @@ import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { extractPdf, extractPdfText, extractXml } from '../server/extractor.js';
-import { makeScannedPdf, makeTextPdf } from './pdf-fixtures.js';
+import { extractPdf, extractPdfText, extractPaymentProof, extractXml, withReceivedDateFallback } from '../server/extractor.js';
+import { makePaymentScannedPdf, makePaymentTextPdf, makeScannedPdf, makeTextPdf } from './pdf-fixtures.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = async (name) => fs.readFile(path.join(root, 'fixtures', name), 'utf8');
@@ -34,6 +34,65 @@ test('extrae la factura embebida en AttachedDocument', async () => {
   const result = extractXml(await fixture('attached-document-dian-demo.xml'));
   for (const [key, value] of Object.entries(expected)) assert.equal(result[key], value, key);
   assert.equal(result.items[0].description, 'Consultoria tecnica');
+});
+
+test('extrae referencia, proveedor, fecha y valor pagado de un comprobante PDF', async () => {
+  const result = await extractPaymentProof({ originalname: 'payment.pdf', mimetype: 'application/pdf', buffer: makePaymentTextPdf() }, path.join(os.tmpdir(), 'tracebill-payment-text'));
+  assert.equal(result.paymentReference, 'RP-2026-009');
+  assert.equal(result.supplierName, 'Servicios Andinos SAS');
+  assert.equal(result.paymentDate, '2026-10-17');
+  assert.equal(result.paymentAmount, 1190000);
+  assert.equal(result.paymentMethod, 'Transferencia');
+  assert.equal(result.fieldStates.paymentAmount.status, 'review');
+});
+
+test('extrae el valor pagado de un comprobante PDF escaneado con OCR', async () => {
+  const result = await extractPaymentProof({ originalname: 'payment-scan.pdf', mimetype: 'application/pdf', buffer: await makePaymentScannedPdf() }, path.join(os.tmpdir(), 'tracebill-payment-scan'));
+  assert.equal(result.sourceType, 'pdf_ocr');
+  assert.match(result.supplierName, /Servicios Andinos/);
+  assert.equal(result.paymentDate, '2026-10-17');
+  assert.equal(result.paymentAmount, 1190000);
+});
+
+test('usa referencia y total UBL como propuestas y no confunde emisión con pago', async () => {
+  const result = await extractPaymentProof({ originalname: 'invoice.xml', mimetype: 'application/xml', buffer: Buffer.from(await fixture('invoice-dian-demo.xml')) }, path.join(os.tmpdir(), 'tracebill-payment-xml'));
+  assert.equal(result.paymentDate, '');
+  assert.equal(result.paymentReference, expected.invoiceNumber);
+  assert.equal(result.paymentAmount, expected.total);
+  assert.equal(result.fieldStates.paymentDate.status, 'missing');
+  assert.equal(result.fieldStates.paymentAmount.status, 'review');
+  assert.equal(result.fieldStates.paymentAmount.source, 'document_total');
+});
+
+test('extrae fecha, referencia y valor efectivamente pagado de XML de comprobante', async () => {
+  const xml = '<PaymentReceipt><PaymentID>TRX-2026-44</PaymentID><PaymentDate>2026-10-17</PaymentDate><PaidAmount currencyID="COP">1190000.00</PaidAmount><SupplierName>Servicios Andinos SAS</SupplierName><PaymentMethod>Transferencia</PaymentMethod></PaymentReceipt>';
+  const result = await extractPaymentProof({ originalname: 'receipt.xml', mimetype: 'application/xml', buffer: Buffer.from(xml) }, path.join(os.tmpdir(), 'tracebill-payment-receipt-xml'));
+  assert.equal(result.paymentDate, '2026-10-17');
+  assert.equal(result.paymentReference, 'TRX-2026-44');
+  assert.equal(result.paymentAmount, 1190000);
+  assert.equal(result.supplierName, 'Servicios Andinos SAS');
+  assert.equal(result.paymentMethod, 'Transferencia');
+  assert.equal(result.currency, 'COP');
+});
+
+test('usa fecha de recepción del correo si un PDF solo trae fecha de emisión', async () => {
+  const result = await extractPaymentProof({ originalname: 'invoice.pdf', mimetype: 'application/pdf', buffer: makeTextPdf() }, path.join(os.tmpdir(), 'tracebill-payment-invoice-date'));
+  assert.equal(result.paymentDate, '');
+  const withEmailDate = withReceivedDateFallback(result, '2026-10-18T13:45:00.000Z');
+  assert.equal(withEmailDate.paymentDate, '2026-10-18');
+  assert.deepEqual(withEmailDate.fieldStates.paymentDate, { status: 'review', source: 'gmail_received_at' });
+});
+
+test('deja fecha y valor marcados como faltantes si el comprobante no los contiene', () => {
+  const result = extractPdfText('COMPROBANTE DE PAGO\nPROVEEDOR: Comercio Demo');
+  assert.equal(result.fieldStates.paymentDate.status, 'missing');
+  assert.equal(result.fieldStates.paymentAmount.status, 'missing');
+});
+
+test('propone la fecha de recepción del correo y la marca para revisión cuando falta en el comprobante', () => {
+  const result = withReceivedDateFallback({ paymentDate: '', fieldStates: { paymentDate: { status: 'missing', source: null } } }, '2026-10-18T13:45:00.000Z');
+  assert.equal(result.paymentDate, '2026-10-18');
+  assert.deepEqual(result.fieldStates.paymentDate, { status: 'review', source: 'gmail_received_at' });
 });
 
 test('marca como faltantes los campos que no aparecen en un PDF', () => {
@@ -151,9 +210,53 @@ test('flujo API: carga, edición, registro en SQLite y lectura tras reinicio', a
 
   let listed = await (await fetch(`${api.url}/api/invoices`)).json();
   assert.equal(listed.length, 1);
+
+  const paymentForm = new FormData();
+  paymentForm.append('file', new Blob([makePaymentTextPdf()], { type: 'application/pdf' }), 'payment.pdf');
+  const paymentExtractionResponse = await fetch(`${api.url}/api/payments/extract`, { method: 'POST', body: paymentForm });
+  assert.equal(paymentExtractionResponse.status, 200);
+  const paymentExtraction = await paymentExtractionResponse.json();
+  assert.equal(paymentExtraction.paymentAmount, 1190000);
+  assert.equal(paymentExtraction.paymentDate, '2026-10-17');
+
+  const invalidPaymentResponse = await fetch(`${api.url}/api/payments`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...paymentExtraction, supplierName: 'Servicios Andinos SAS', paymentDate: '', amount: 1190000 }),
+  });
+  assert.equal(invalidPaymentResponse.status, 422);
+
+  const paymentPayload = {
+    ...paymentExtraction,
+    supplierName: 'Servicios Andinos SAS',
+    paymentDate: '2026-10-17',
+    paymentReference: 'RP-2026-009',
+    amount: 1190000,
+    sourceMessageId: 'gmail-test-message',
+    sourceAttachmentId: 'gmail-test-attachment',
+  };
+  const savedPaymentResponse = await fetch(`${api.url}/api/payments`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(paymentPayload),
+  });
+  assert.equal(savedPaymentResponse.status, 201);
+  const savedPayment = await savedPaymentResponse.json();
+  assert.equal(savedPayment.paymentReference, 'RP-2026-009');
+  assert.equal(savedPayment.amount, 1190000);
+  assert.equal(savedPayment.paymentDate, '2026-10-17');
+  assert.ok(savedPayment.storedFileName);
+
+  const duplicatePaymentResponse = await fetch(`${api.url}/api/payments`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(paymentPayload),
+  });
+  assert.equal(duplicatePaymentResponse.status, 409);
+  assert.equal((await (await fetch(`${api.url}/api/payments`)).json()).length, 1);
+
   await stopApi(api.child);
   api = await startApi(port, dataDir);
   listed = await (await fetch(`${api.url}/api/invoices`)).json();
   assert.equal(listed[0].invoiceNumber, reviewed.invoiceNumber);
   assert.equal(listed[0].total, 1200000);
+  const payments = await (await fetch(`${api.url}/api/payments`)).json();
+  assert.equal(payments.length, 1);
+  assert.equal(payments[0].amount, 1190000);
+  assert.equal(payments[0].paymentDate, '2026-10-17');
 });

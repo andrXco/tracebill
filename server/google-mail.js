@@ -15,7 +15,7 @@ import {
   uploadDir,
 } from './database.js';
 import { getSpreadsheetConnection } from './spreadsheet-store.js';
-import { extractInvoice, PdfPasswordRequiredError } from './extractor.js';
+import { extractPaymentProof, PdfPasswordRequiredError, withReceivedDateFallback } from './extractor.js';
 import { listInvoiceFilesInZip, readInvoiceFileFromZip } from './zip-attachments.js';
 
 const GMAIL_READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
@@ -301,7 +301,7 @@ export function createGoogleMailRouter() {
       let sourceAttachmentId = attachment.id;
       if (isZip) {
         const entries = listInvoiceFilesInZip(attachmentBuffer);
-        if (!entries.length) return response.status(422).json({ error: 'El ZIP no contiene archivos PDF o XML de factura.' });
+        if (!entries.length) return response.status(422).json({ error: 'El ZIP no contiene comprobantes PDF o XML.' });
         if (request.body?.entryIndex == null) return response.json({ requiresSelection: true, entries });
         const entryIndex = Number(request.body.entryIndex);
         if (!Number.isInteger(entryIndex)) return response.status(400).json({ error: 'Selecciona un archivo válido dentro del ZIP.' });
@@ -316,7 +316,10 @@ export function createGoogleMailRouter() {
         buffer: document.buffer,
       };
       const password = typeof request.body?.password === 'string' ? request.body.password : '';
-      const extraction = await extractInvoice(file, dataDir, { password });
+      const extraction = withReceivedDateFallback(
+        await extractPaymentProof(file, dataDir, { password }),
+        cachedMessage.receivedAt,
+      );
       const sourceRef = crypto.randomUUID();
       const extension = document.extension;
       await fs.writeFile(path.join(uploadDir, `${sourceRef}${extension}`), document.buffer, { flag: 'wx' });
@@ -335,7 +338,7 @@ export function createGoogleMailRouter() {
         return response.status(422).json({ error: error.message, requiresPassword: true, incorrectPassword: error.incorrect });
       }
       console.error('Gmail attachment extraction failed:', error.message);
-      response.status(422).json({ error: error.message || 'No se pudo extraer la factura del adjunto.' });
+      response.status(422).json({ error: error.message || 'No se pudo extraer el comprobante del adjunto.' });
     }
   });
 

@@ -43,6 +43,29 @@ database.exec(`
     field_states TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS payments (
+    id TEXT PRIMARY KEY,
+    payment_date TEXT NOT NULL,
+    payment_reference TEXT,
+    supplier_name TEXT NOT NULL,
+    supplier_nit TEXT,
+    currency TEXT NOT NULL DEFAULT 'COP',
+    amount REAL NOT NULL,
+    description TEXT,
+    owner TEXT NOT NULL DEFAULT 'Laura Gómez',
+    category TEXT NOT NULL DEFAULT 'Servicios',
+    status TEXT NOT NULL DEFAULT 'Recibida',
+    payment_method TEXT,
+    source_type TEXT,
+    source_email TEXT,
+    source_subject TEXT,
+    source_message_id TEXT,
+    source_attachment_id TEXT,
+    original_file_name TEXT,
+    stored_file_name TEXT,
+    field_states TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
   CREATE TABLE IF NOT EXISTS invoice_taxes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
@@ -102,6 +125,9 @@ database.exec("UPDATE invoices SET status = 'Recibida' WHERE status = 'Pendiente
 database.exec(`CREATE UNIQUE INDEX IF NOT EXISTS invoices_unique_gmail_attachment
   ON invoices(source_message_id, source_attachment_id)
   WHERE source_message_id IS NOT NULL AND source_attachment_id IS NOT NULL`);
+database.exec(`CREATE UNIQUE INDEX IF NOT EXISTS payments_unique_gmail_attachment
+  ON payments(source_message_id, source_attachment_id)
+  WHERE source_message_id IS NOT NULL AND source_attachment_id IS NOT NULL`);
 
 function nested(sql, invoiceId, rows) {
   const insert = database.prepare(sql);
@@ -145,6 +171,97 @@ function deserialize(row) {
 
 export function listInvoices() {
   return database.prepare('SELECT * FROM invoices ORDER BY created_at DESC').all().map(deserialize);
+}
+
+function deserializePayment(row) {
+  return {
+    id: row.id,
+    paymentDate: row.payment_date,
+    paymentReference: row.payment_reference,
+    supplierName: row.supplier_name,
+    supplierNit: row.supplier_nit,
+    currency: row.currency,
+    amount: row.amount,
+    description: row.description,
+    owner: row.owner,
+    category: row.category,
+    status: row.status,
+    paymentMethod: row.payment_method,
+    sourceType: row.source_type,
+    sourceEmail: row.source_email,
+    sourceSubject: row.source_subject,
+    sourceMessageId: row.source_message_id,
+    sourceAttachmentId: row.source_attachment_id,
+    originalFileName: row.original_file_name,
+    storedFileName: row.stored_file_name,
+    fieldStates: JSON.parse(row.field_states || '{}'),
+    createdAt: row.created_at,
+  };
+}
+
+export function listPayments() {
+  return database.prepare('SELECT * FROM payments ORDER BY payment_date DESC, created_at DESC').all().map(deserializePayment);
+}
+
+export function savePayment(payload) {
+  const id = randomUUID();
+  database.prepare(`INSERT INTO payments (
+    id, payment_date, payment_reference, supplier_name, supplier_nit, currency, amount, description,
+    owner, category, status, payment_method, source_type, source_email, source_subject,
+    source_message_id, source_attachment_id, original_file_name, stored_file_name, field_states
+  ) VALUES (
+    @id, @paymentDate, @paymentReference, @supplierName, @supplierNit, @currency, @amount, @description,
+    @owner, @category, @status, @paymentMethod, @sourceType, @sourceEmail, @sourceSubject,
+    @sourceMessageId, @sourceAttachmentId, @originalFileName, @storedFileName, @fieldStates
+  )`).run({
+    id,
+    paymentDate: payload.paymentDate,
+    paymentReference: payload.paymentReference || null,
+    supplierName: payload.supplierName,
+    supplierNit: payload.supplierNit || null,
+    currency: payload.currency || 'COP',
+    amount: payload.amount,
+    description: payload.description || null,
+    owner: payload.owner || 'Laura Gómez',
+    category: payload.category || 'Servicios',
+    status: payload.status || 'Recibida',
+    paymentMethod: payload.paymentMethod || null,
+    sourceType: payload.sourceType || null,
+    sourceEmail: payload.sourceEmail || null,
+    sourceSubject: payload.sourceSubject || null,
+    sourceMessageId: payload.sourceMessageId || null,
+    sourceAttachmentId: payload.sourceAttachmentId || null,
+    originalFileName: payload.originalFileName || null,
+    storedFileName: payload.storedFileName || null,
+    fieldStates: JSON.stringify(payload.fieldStates || {}),
+  });
+  return getPayment(id);
+}
+
+export function getPayment(id) {
+  const row = database.prepare('SELECT * FROM payments WHERE id = ?').get(id);
+  return row ? deserializePayment(row) : null;
+}
+
+export function updatePayment(id, payload) {
+  const current = getPayment(id);
+  if (!current) return null;
+  database.prepare(`UPDATE payments SET status = ?, payment_method = ?, amount = ?, payment_date = ?,
+    payment_reference = ?, supplier_name = ?, supplier_nit = ?, currency = ?, category = ?, description = ?
+    WHERE id = ?`).run(
+    payload.status ?? current.status,
+    payload.paymentMethod ?? current.paymentMethod,
+    payload.amount ?? current.amount,
+    payload.paymentDate ?? current.paymentDate,
+    payload.paymentReference ?? current.paymentReference,
+    payload.supplierName ?? current.supplierName,
+    payload.supplierNit ?? current.supplierNit,
+    payload.currency ?? current.currency,
+    payload.category ?? current.category,
+    payload.description ?? current.description,
+    id,
+  );
+  return getPayment(id);
 }
 
 export function saveInvoice(payload) {
