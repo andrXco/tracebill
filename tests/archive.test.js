@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import test from 'node:test';
-import { listInvoiceFilesInZip, readInvoiceFileFromZip } from '../server/zip-attachments.js';
+import { listInvoiceFilesInZip, readInvoiceFileFromZip } from '../server/infrastructure/archives/zip-attachments.js';
 
 function makeZip(files) {
   const localParts = [];

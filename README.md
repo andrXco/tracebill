@@ -13,6 +13,18 @@ pnpm dev
 
 Abre `http://localhost:5173`. `pnpm dev` inicia Vite en el puerto 5173 y la API en el 3001. La base y los archivos de origen quedan en `data/` dentro del proyecto. El OCR usa Tesseract.js local.
 
+## Estructura del código
+
+- `src/app/` compone la aplicación React; `src/features/` agrupa pantallas por capacidad y `src/index.css` mantiene los estilos globales.
+- `public/assets/` contiene recursos estáticos agrupados por marca, integración y libro.
+- `server/presentation/http/` define rutas, recepción de archivos y respuestas HTTP.
+- `server/application/` contiene los casos de uso y validaciones de facturas y pagos.
+- `server/infrastructure/` implementa persistencia SQLite, archivos, extracción PDF/XML y lectura de ZIP.
+- `server/integrations/google/` contiene las integraciones de Gmail y Google Sheets.
+- `server/container.js` ensambla repositorio, extracción, almacenamiento y servicios; `server/app.js` construye Express con esas dependencias. `server/index.js` solo inicia el proceso.
+
+Los servicios reciben sus dependencias como argumentos, así se pueden sustituir por dobles en pruebas sin añadir un framework de inyección.
+
 ## Flujo de prueba
 
 1. Configura un cliente OAuth web y habilita Gmail API y Google Sheets API en Google Cloud.

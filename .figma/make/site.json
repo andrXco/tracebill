@@ -3,7 +3,7 @@
   "description": "Organiza, revisa y da seguimiento a tus facturas en TraceBill.",
   "language": "es",
   "icons": {
-    "icon": "/favicon.svg"
+    "icon": "/assets/brand/favicon.svg"
   },
   "robots": {
     "index": false

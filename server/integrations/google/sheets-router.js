@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { getGoogleMailConnection } from './database.js';
+import { getGoogleMailConnection } from '../../infrastructure/persistence/sqlite/database.js';
 import {
   consumeSpreadsheetOAuthState,
   deleteSpreadsheetConnection,
@@ -8,7 +8,7 @@ import {
   saveSpreadsheetConnection,
   saveSpreadsheetOAuthState,
   updateSpreadsheetSync,
-} from './spreadsheet-store.js';
+} from '../../infrastructure/persistence/sqlite/spreadsheet-store.js';
 
 const GOOGLE = 'google';
 const ledgerSheet = 'Registro de pagos';
