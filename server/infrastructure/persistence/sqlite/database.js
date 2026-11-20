@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const dataDir = path.resolve(process.env.TRACEBILL_DATA_DIR || path.join(here, '..', 'data'));
+const projectRoot = path.resolve(here, '../../../..');
+export const dataDir = path.resolve(process.env.TRACEBILL_DATA_DIR || path.join(projectRoot, 'data'));
 export const uploadDir = path.join(dataDir, 'uploads');
 fs.mkdirSync(uploadDir, { recursive: true });
 

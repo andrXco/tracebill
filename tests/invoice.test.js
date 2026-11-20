@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { extractPdf, extractPdfText, extractPaymentProof, extractXml, withReceivedDateFallback } from '../server/extractor.js';
+import { extractPdf, extractPdfText, extractPaymentProof, extractXml, withReceivedDateFallback } from '../server/infrastructure/documents/extractor.js';
 import { makePaymentScannedPdf, makePaymentTextPdf, makeScannedPdf, makeTextPdf } from './pdf-fixtures.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

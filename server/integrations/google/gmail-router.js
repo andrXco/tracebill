@@ -13,10 +13,10 @@ import {
   saveGoogleMailMessage,
   saveGoogleOAuthState,
   uploadDir,
-} from './database.js';
-import { getSpreadsheetConnection } from './spreadsheet-store.js';
-import { extractPaymentProof, PdfPasswordRequiredError, withReceivedDateFallback } from './extractor.js';
-import { listInvoiceFilesInZip, readInvoiceFileFromZip } from './zip-attachments.js';
+} from '../../infrastructure/persistence/sqlite/database.js';
+import { getSpreadsheetConnection } from '../../infrastructure/persistence/sqlite/spreadsheet-store.js';
+import { extractPaymentProof, PdfPasswordRequiredError, withReceivedDateFallback } from '../../infrastructure/documents/extractor.js';
+import { listInvoiceFilesInZip, readInvoiceFileFromZip } from '../../infrastructure/archives/zip-attachments.js';
 
 const GMAIL_READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;

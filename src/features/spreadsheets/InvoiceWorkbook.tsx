@@ -178,20 +178,20 @@ export function InvoiceWorkbook({
       <div className="cloud-workbook-explainer"><strong>Consulta tus pagos comprobados en un solo libro.</strong><p>TraceBill organiza los comprobantes en un registro de pagos, un resumen anual y gráficos por mes, categoría y proveedor.</p></div>
       {!google?.configured && <p className="cloud-workbook-setup">La conexión con Google Sheets todavía no está disponible.</p>}
       <article className="cloud-provider-card">
-        <span className="cloud-sheet-icon"><img src="/excel-workbook.png" alt="Libro de pagos" /></span>
+        <span className="cloud-sheet-icon"><img src="/assets/workbooks/excel-workbook.png" alt="Libro de pagos" /></span>
         <div className="cloud-provider-copy"><strong>Google Sheets</strong><p>Registra y consulta tus pagos comprobados.</p></div>
         {google?.configured ? <a className="primary" href="/api/integrations/spreadsheets/google/start">Conectar Google Sheets</a> : <button className="primary" disabled>Conexión no disponible</button>}
       </article>
     </> : <>
       <div className="cloud-workbook-toolbar">
-        <div className="cloud-provider-tabs"><span className="active"><span className="cloud-sheet-icon"><img src="/excel-workbook.png" alt="" /></span>Pagos</span></div>
+        <div className="cloud-provider-tabs"><span className="active"><span className="cloud-sheet-icon"><img src="/assets/workbooks/excel-workbook.png" alt="" /></span>Pagos</span></div>
         <div className="cloud-workbook-actions">{google.workbookKind === 'legacy' && <button className="secondary" disabled={creating || syncing} onClick={createNewWorkbook}>{creating ? 'Creando libro…' : 'Crear libro S1 nuevo'}</button>}<button className="secondary" disabled={syncing || creating || google.workbookKind === 'legacy'} onClick={() => sync()}>{syncing ? 'Actualizando…' : 'Actualizar libro'}</button></div>
       </div>
       {google.workbookKind === 'legacy' && <div className="cloud-workbook-explainer"><strong>Este libro contiene pestañas anteriores.</strong><p>Crea un libro S1 independiente para registrar únicamente los pagos comprobados. El libro actual permanecerá en Google Drive.</p></div>}
       {google.workbookUrl && <div className="cloud-provider-view">
         <div className="cloud-provider-meta"><span><strong>{google.name}</strong><small>{google.email || 'Cuenta conectada'} · última sincronización: {formatTimestamp(google.lastSyncAt)}</small></span><button className="link" onClick={disconnect}>Desconectar</button></div>
         <div className="cloud-native-card google">
-          <span className="cloud-sheet-icon"><img src="/excel-workbook.png" alt="Libro de pagos" /></span>
+          <span className="cloud-sheet-icon"><img src="/assets/workbooks/excel-workbook.png" alt="Libro de pagos" /></span>
           <div><strong>Revisa tus pagos comprobados</strong><p>Consulta el registro de pagos y el resumen anual por mes, categoría y proveedor.</p><small>Elige el año que quieres revisar desde «Informe anual de pagos».</small></div>
           <a className="primary" href={google.workbookUrl} target="_blank" rel="noreferrer">Abrir libro</a>
         </div>

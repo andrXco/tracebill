@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createGoogleWorkbook, syncGooglePayments } from '../server/spreadsheet-integrations.js';
+import { createGoogleWorkbook, syncGooglePayments } from '../server/integrations/google/sheets-router.js';
 
 test('crea un libro S1 solo de pagos con series válidas para Google Sheets', async () => {
   const realFetch = globalThis.fetch;
